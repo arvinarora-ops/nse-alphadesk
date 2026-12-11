@@ -1,0 +1,3043 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NSE AlphaDesk — 7-Page Trading & Research Dashboard</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-size: 13px; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .tab-scroll::-webkit-scrollbar { height: 4px; }
+    .tab-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 9999px; }
+    .data-table th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--sidebar);
+      user-select: none;
+      white-space: nowrap;
+    }
+    .data-table th.sortable { cursor: pointer; }
+    .data-table th.sortable:hover { color: var(--foreground); }
+    .data-table td { white-space: nowrap; }
+    .badge-pos { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 30%, transparent); }
+    .badge-neg { background: color-mix(in srgb, var(--error) 14%, transparent); color: var(--error); border: 1px solid color-mix(in srgb, var(--error) 30%, transparent); }
+    .badge-warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent); }
+    .badge-info { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); }
+    .badge-muted { background: color-mix(in srgb, var(--muted-foreground) 12%, transparent); color: var(--muted-foreground); border: 1px solid var(--border); }
+    .row-hover:hover { background: color-mix(in srgb, var(--primary) 6%, transparent); }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div id="app" class="min-w-0 max-w-[1600px] mx-auto px-3 sm:px-5 py-3 space-y-3">
+
+    <!-- TOP COMMAND BAR -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-col gap-3 no-print">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-bold text-sm shrink-0">
+            NSE
+          </div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base font-bold tracking-tight leading-tight">NSE AlphaDesk</h1>
+              <span id="hdrRegimeBadge" class="text-xs px-2 py-0.5 rounded-full font-medium badge-info">Loading...</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] truncate">
+              NSE 200 Quantitative Scanner, Breakouts, Relative Strength, Technicals, Fundamentals &amp; Risk Desk
+            </p>
+          </div>
+        </div>
+
+        <!-- LIVE NIFTY & AUTO-UPDATER CONTROLS -->
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <div id="hdrNiftyPill" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-3 py-1.5 flex items-center gap-2 tabular-nums">
+            <span class="text-[var(--muted-foreground)] font-medium">NIFTY 50</span>
+            <span id="hdrNiftyPrice" class="font-bold">--</span>
+            <span id="hdrNiftyChg" class="font-semibold">--</span>
+          </div>
+
+          <div class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-[var(--success)] shrink-0"></span>
+            <span id="syncStatusText" class="text-[var(--muted-foreground)]">Auto-synced</span>
+          </div>
+
+          <select id="autoRefreshSelect" title="Auto-update interval"
+            class="bg-[var(--sidebar)] border border-[var(--border)] text-[var(--foreground)] rounded-lg px-2 py-1.5 text-xs outline-none">
+            <option value="open">Auto: On Open</option>
+            <option value="60">Auto: 1m</option>
+            <option value="300" selected>Auto: 5m</option>
+            <option value="900">Auto: 15m</option>
+            <option value="off">Auto: Off</option>
+          </select>
+
+          <button id="btnSyncNow" type="button"
+            class="bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 font-medium px-3 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5">
+            <span id="syncSpinner">↻</span><span>Sync Now</span>
+          </button>
+
+          <label title="Import fresh market_data.json snapshot"
+            class="bg-[var(--sidebar)] border border-[var(--border)] hover:border-[var(--primary)] text-[var(--foreground)] font-medium px-2.5 py-1.5 rounded-lg cursor-pointer transition">
+            Import JSON
+            <input id="fileImportJson" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+      </div>
+
+      <!-- 7-PAGE NAVIGATION TABS -->
+      <nav class="tab-scroll flex items-center gap-1.5 overflow-x-auto pb-0.5 border-t border-[var(--card-border)] pt-2.5" id="navTabs">
+        <!-- Populated by JS -->
+      </nav>
+    </header>
+
+    <!-- TOAST / SYNC NOTICE -->
+    <div id="syncBanner" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-lg px-3.5 py-2 text-xs flex items-center justify-between gap-2 no-print">
+      <span id="syncBannerMsg" class="text-[var(--muted-foreground)]"></span>
+      <button type="button" onclick="document.getElementById('syncBanner').classList.add('hidden')" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">✕</button>
+    </div>
+
+    <!-- MAIN DYNAMIC VIEW CONTAINER -->
+    <main id="pageContainer" class="min-w-0 space-y-3"></main>
+
+    <!-- FOOTER METADATA -->
+    <footer class="text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2 pt-2 pb-4 border-t border-[var(--card-border)]">
+      <span id="footerMeta">Data source: NSE Live OHLCV &amp; Fundamentals</span>
+      <span>For research &amp; educational decision-support only. Verify live execution quotes before placing orders.</span>
+    </footer>
+  </div>
+
+  <!-- TRADINGVIEW INTERACTIVE CHART MODAL (WORKS EVEN INSIDE SANDBOXED PREVIEW IFRAMES) -->
+  <div id="tvModal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 no-print"></div>
+
+  <!-- TRADINGVIEW LIGHTWEIGHT CHARTS (BUNDLED LOCALLY — ZERO EXTERNAL REQUESTS / ZERO ERR_FAILED) -->
+  <script>/*__TRADINGVIEW_LIGHTWEIGHT_CHARTS__*/</script>
+
+  <!-- EMBEDDED LATEST NSE 200 MARKET DATASET -->
+  <script>
+    window.__EMBEDDED_NSE_DATA__ = /*__EMBEDDED_NSE_DATA__*/null;
+  </script>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const PAGES = [
+        { id: "scanner", num: "1", label: "Stock Scanner" },
+        { id: "breakout", num: "2", label: "Breakout Finder" },
+        { id: "momentum", num: "3", label: "Momentum Finder" },
+        { id: "technical", num: "4", label: "Technical Analysis" },
+        { id: "fundamental", num: "5", label: "Fundamental Research" },
+        { id: "risk", num: "6", label: "Trade & Risk Calc" },
+        { id: "report", num: "7", label: "Research Report" },
+      ];
+
+      const STORAGE_SHORTLIST = "nse_alphadesk_shortlist_v1";
+      const STORAGE_RISK_CFG = "nse_alphadesk_risk_v1";
+      const STORAGE_REFRESH = "nse_alphadesk_refresh_v1";
+
+      const state = {
+        data: null,
+        activePage: "scanner",
+        shortlist: new Set(),
+        selectedTechSymbol: null,
+        selectedFundSymbol: null,
+        selectedRiskSymbol: null,
+        techOverlays: { ema20: true, ema50: true, vwap: true, vwma: true, supertrend: true, sr: true, inv: true, stochRsi: true },
+        refreshTimer: null,
+        // Per-page filters & sorters
+        scanner: { search: "", sector: "ALL", minLiq: 0, minRvol: 0, mode: "ALL", sortKey: "scannerScore", sortDir: "desc" },
+        breakout: { search: "", sector: "ALL", status: "ALL", lowRiskOnly: false, sortKey: "boScore", sortDir: "desc" },
+        momentum: { search: "", sector: "ALL", posRsOnly: false, minVolExp: 0, sortKey: "momentumScore", sortDir: "desc" },
+        technical: { search: "", sector: "ALL", signal: "ALL", stDir: "ALL", sortKey: "scannerScore", sortDir: "desc" },
+        fundamental: { search: "", sector: "ALL", valTag: "ALL", sortKey: "fScore", sortDir: "desc" },
+        report: { tierTab: "Strong", sectorSortKey: "rs1m", sectorSortDir: "desc", setupSortKey: "momentumScore", setupSortDir: "desc", noTradeSortKey: "fbRiskScore", noTradeSortDir: "desc" },
+        risk: {
+          capital: 500000,
+          riskPct: 1.0,
+          maxAllocPct: 25,
+          mode: "auto",
+          entryLow: 0,
+          entryHigh: 0,
+          stopLoss: 0,
+          t1: 0,
+          t2: 0,
+          t3: 0,
+          segment: "delivery",
+        },
+      };
+
+      // ---------------- UTILITIES ----------------
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const fmtNum = (v, d = 2) => (v === null || v === undefined || Number.isNaN(Number(v))) ? "—" : Number(v).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+      const fmtInt = (v) => (v === null || v === undefined || Number.isNaN(Number(v))) ? "—" : Math.round(Number(v)).toLocaleString("en-IN");
+      const fmtInr = (v, d = 2) => (v === null || v === undefined || Number.isNaN(Number(v))) ? "—" : "₹" + fmtNum(v, d);
+      const fmtCr = (v) => {
+        if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+        const n = Number(v);
+        if (Math.abs(n) >= 100000) return "₹" + (n / 100000).toFixed(2) + "L Cr";
+        return "₹" + fmtNum(n, Math.abs(n) >= 100 ? 0 : 1) + " Cr";
+      };
+      const fmtPct = (v, d = 2, plus = true) => {
+        if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+        const n = Number(v);
+        return (plus && n > 0 ? "+" : "") + n.toFixed(d) + "%";
+      };
+      const pctColor = (v) => (v > 0 ? "text-[var(--success)]" : v < 0 ? "text-[var(--error)]" : "text-[var(--muted-foreground)]");
+
+      function getCssVar(name) {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
+      }
+
+      function showBanner(msg) {
+        const b = document.getElementById("syncBanner");
+        const m = document.getElementById("syncBannerMsg");
+        if (!b || !m) return;
+        m.textContent = msg;
+        b.classList.remove("hidden");
+      }
+
+      function loadLocalPrefs() {
+        try {
+          const sl = JSON.parse(localStorage.getItem(STORAGE_SHORTLIST) || "[]");
+          if (Array.isArray(sl)) sl.forEach((s) => state.shortlist.add(s));
+        } catch (_) {}
+        try {
+          const rc = JSON.parse(localStorage.getItem(STORAGE_RISK_CFG) || "{}");
+          if (rc.capital) state.risk.capital = Number(rc.capital);
+          if (rc.riskPct) state.risk.riskPct = Number(rc.riskPct);
+          if (rc.maxAllocPct) state.risk.maxAllocPct = Number(rc.maxAllocPct);
+        } catch (_) {}
+        try {
+          const rf = localStorage.getItem(STORAGE_REFRESH);
+          if (rf) document.getElementById("autoRefreshSelect").value = rf;
+        } catch (_) {}
+      }
+
+      function saveShortlist() {
+        try { localStorage.setItem(STORAGE_SHORTLIST, JSON.stringify([...state.shortlist])); } catch (_) {}
+      }
+
+      function saveRiskCfg() {
+        try {
+          localStorage.setItem(STORAGE_RISK_CFG, JSON.stringify({
+            capital: state.risk.capital,
+            riskPct: state.risk.riskPct,
+            maxAllocPct: state.risk.maxAllocPct,
+          }));
+        } catch (_) {}
+      }
+
+      function getStock(sym) {
+        if (!state.data) return null;
+        return state.data.stocks.find((s) => s.symbol === sym) || state.data.stocks[0] || null;
+      }
+
+      function getSectorsList() {
+        if (!state.data) return [];
+        const set = new Set(state.data.stocks.map((s) => s.sector));
+        return ["ALL", ...Array.from(set).sort()];
+      }
+
+      function sortRows(rows, key, dir, getterMap = {}) {
+        const mult = dir === "asc" ? 1 : -1;
+        return [...rows].sort((a, b) => {
+          const va = getterMap[key] ? getterMap[key](a) : a[key];
+          const vb = getterMap[key] ? getterMap[key](b) : b[key];
+          if (va === null || va === undefined) return 1;
+          if (vb === null || vb === undefined) return -1;
+          const cmp = (typeof va === "string" && typeof vb === "string")
+            ? va.localeCompare(vb) * mult
+            : (Number(va) - Number(vb)) * mult;
+          if (cmp !== 0) return cmp;
+          if (a.momentumRank && b.momentumRank) return a.momentumRank - b.momentumRank;
+          return String(a.symbol || a.name || "").localeCompare(String(b.symbol || b.name || ""));
+        });
+      }
+
+      function thSort(label, key, pageKey, sortField = "sortKey", dirField = "sortDir", align = "left") {
+        const active = state[pageKey][sortField] === key;
+        const dir = state[pageKey][dirField];
+        const arrow = active ? (dir === "asc" ? " ▲" : " ▼") : " ⇅";
+        const alignCls = align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left";
+        return `<th class="sortable px-3 py-2.5 font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)] ${alignCls} ${active ? "text-[var(--primary)]" : ""}"
+          data-sort-page="${pageKey}" data-sort-key="${key}" data-sort-field="${sortField}" data-dir-field="${dirField}">
+          ${label}<span class="opacity-70 text-[11px]">${arrow}</span>
+        </th>`;
+      }
+
+      function signalBadge(sig) {
+        if (sig === "Strong Bullish") return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold badge-pos">Strong Bullish</span>`;
+        if (sig === "Bullish") return `<span class="px-2 py-0.5 rounded-full text-xs font-medium badge-pos">Bullish</span>`;
+        if (sig === "Strong Bearish") return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold badge-neg">Strong Bearish</span>`;
+        if (sig === "Bearish") return `<span class="px-2 py-0.5 rounded-full text-xs font-medium badge-neg">Bearish</span>`;
+        return `<span class="px-2 py-0.5 rounded-full text-xs font-medium badge-muted">Neutral</span>`;
+      }
+
+      function boBadge(status) {
+        if (status.includes("Confirmed Breakout")) return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold badge-pos">${esc(status)}</span>`;
+        if (status === "Approaching Resistance") return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold badge-info">${esc(status)}</span>`;
+        if (status === "Unconfirmed Breakout") return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold badge-warn">${esc(status)}</span>`;
+        if (status === "Breakdown") return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold badge-neg">${esc(status)}</span>`;
+        return `<span class="px-2 py-0.5 rounded-full text-xs font-medium badge-muted">${esc(status)}</span>`;
+      }
+
+      function riskBadge(level, score) {
+        const cls = level === "Low" ? "badge-pos" : level === "Medium" ? "badge-warn" : "badge-neg";
+        return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${cls}">${esc(level)} (${score})</span>`;
+      }
+
+      function tierBadge(tier) {
+        const map = { Strong: "badge-pos", Improving: "badge-info", Weakening: "badge-warn", Laggard: "badge-neg" };
+        return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${map[tier] || "badge-muted"}">${esc(tier)}</span>`;
+      }
+
+      function quadrantBadge(q) {
+        const map = { Leading: "badge-pos", Improving: "badge-info", Weakening: "badge-warn", Lagging: "badge-neg" };
+        return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold ${map[q] || "badge-muted"}">${esc(q)}</span>`;
+      }
+
+      function scoreBar(val, max = 100) {
+        const pct = Math.max(0, Math.min(100, (val / max) * 100));
+        const col = pct >= 70 ? "var(--success)" : pct >= 50 ? "var(--primary)" : pct >= 35 ? "var(--warning)" : "var(--error)";
+        return `<div class="flex items-center gap-2">
+          <div class="w-14 h-1.5 rounded-full bg-[var(--sidebar)] overflow-hidden border border-[var(--card-border)]">
+            <div style="width:${pct}%;background:${col}" class="h-full rounded-full"></div>
+          </div>
+          <span class="tabular-nums font-semibold">${val}</span>
+        </div>`;
+      }
+
+      function tvSymbolClean(sym) {
+        return String(sym || "").replace(/\.NS$/i, "").replace(/[&-]/g, "_");
+      }
+
+      function tvChartUrl(sym, exchange = "NSE") {
+        return `https://www.tradingview.com/chart/?symbol=${exchange}%3A${encodeURIComponent(tvSymbolClean(sym))}`;
+      }
+
+      function tvOverviewUrl(sym, exchange = "NSE") {
+        return `https://www.tradingview.com/symbols/${exchange}-${encodeURIComponent(tvSymbolClean(sym))}/`;
+      }
+
+      function tvWidgetUrl(sym, exchange = "BSE", interval = "D") {
+        const isLight = document.documentElement.classList.contains("light") ||
+          (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches && !document.documentElement.classList.contains("dark"));
+        const cfg = {
+          autosize: true,
+          symbol: `${exchange}:${tvSymbolClean(sym)}`,
+          interval: interval,
+          timezone: "Asia/Kolkata",
+          theme: isLight ? "light" : "dark",
+          style: "1",
+          locale: "en",
+          allow_symbol_change: true,
+          calendar: false,
+          studies: ["STD;VWMA", "STD;Stochastic_RSI", "STD;RSI"],
+          support_host: "https://www.tradingview.com",
+        };
+        return `https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=en#${encodeURIComponent(JSON.stringify(cfg))}`;
+      }
+
+      function tvLinkBtn(sym, label = "TV Chart", extraCls = "") {
+        return `<span class="inline-flex items-center rounded-lg border border-[var(--border)] overflow-hidden">
+          <button type="button" data-action="tv-chart" data-sym="${esc(sym)}" title="Open interactive TradingView Chart for ${esc(sym)}"
+            class="inline-flex items-center gap-1 px-2.5 py-1.5 hover:text-[var(--primary)] text-xs font-semibold transition cursor-pointer ${extraCls}">📈 ${label}</button>
+          <button type="button" data-action="copy-tv" data-sym="${esc(sym)}" title="Copy tradingview.com URL to paste in browser"
+            class="px-2 py-1.5 border-l border-[var(--border)] text-xs text-[var(--muted-foreground)] hover:text-[var(--primary)] cursor-pointer transition">Copy URL</button>
+        </span>`;
+      }
+
+      function actionButtons(sym) {
+        const starred = state.shortlist.has(sym);
+        return `<div class="flex items-center justify-end gap-1">
+          <button type="button" data-action="star" data-sym="${esc(sym)}" title="${starred ? "Remove from shortlist" : "Add to shortlist"}"
+            class="px-1.5 py-1 rounded border text-xs cursor-pointer transition ${starred ? "border-[var(--warning)] text-[var(--warning)] bg-[var(--sidebar)]" : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}">
+            ${starred ? "★" : "☆"}
+          </button>
+          <button type="button" data-action="tv-chart" data-sym="${esc(sym)}" title="Open Interactive TradingView Chart (${esc(sym)})"
+            class="px-2 py-1 rounded border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-xs font-semibold transition cursor-pointer">TV Chart</button>
+          <button type="button" data-action="chart" data-sym="${esc(sym)}" title="Open Technical Analysis Tab (VWMA 10 + Stoch RSI)"
+            class="px-2 py-1 rounded border border-[var(--border)] hover:border-[var(--primary)] text-xs cursor-pointer">Tech</button>
+          <button type="button" data-action="fund" data-sym="${esc(sym)}" title="Open Fundamental Research"
+            class="px-2 py-1 rounded border border-[var(--border)] hover:border-[var(--primary)] text-xs cursor-pointer">Fund</button>
+          <button type="button" data-action="calc" data-sym="${esc(sym)}" title="Evaluate in Trade & Risk Calculator"
+            class="px-2 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 text-xs font-medium cursor-pointer">Calc</button>
+        </div>`;
+      }
+
+      // ---------------- DATA LOADING & AUTO-UPDATER ----------------
+      function applyDataset(payload, sourceLabel) {
+        if (!payload || !Array.isArray(payload.stocks) || !payload.stocks.length) return false;
+        state.data = payload;
+
+        // Seed shortlist with top 5 strong/opportunity stocks on very first visit
+        if (state.shortlist.size === 0) {
+          payload.stocks.slice(0, 5).forEach((s) => state.shortlist.add(s.symbol));
+          saveShortlist();
+        }
+        if (!state.selectedTechSymbol || !getStock(state.selectedTechSymbol)) {
+          state.selectedTechSymbol = payload.stocks[0].symbol;
+        }
+        if (!state.selectedFundSymbol || !getStock(state.selectedFundSymbol)) {
+          state.selectedFundSymbol = payload.stocks[0].symbol;
+        }
+        if (!state.selectedRiskSymbol || !getStock(state.selectedRiskSymbol)) {
+          const firstStar = [...state.shortlist].find((sym) => getStock(sym));
+          state.selectedRiskSymbol = firstStar || payload.stocks[0].symbol;
+          loadStockIntoRiskCalc(state.selectedRiskSymbol, "auto");
+        }
+
+        updateHeader(sourceLabel);
+        renderNav();
+        renderActivePage();
+        return true;
+      }
+
+      function updateHeader(sourceLabel) {
+        const d = state.data;
+        if (!d) return;
+        const n = d.nifty50;
+        document.getElementById("hdrNiftyPrice").textContent = fmtNum(n.price, 2);
+        const chgEl = document.getElementById("hdrNiftyChg");
+        chgEl.textContent = fmtPct(n.chg1d, 2);
+        chgEl.className = "font-semibold " + pctColor(n.chg1d);
+
+        const rb = document.getElementById("hdrRegimeBadge");
+        rb.textContent = d.breadth.regime;
+        rb.className = "text-xs px-2 py-0.5 rounded-full font-medium " + (
+          d.breadth.regime.includes("Risk-On") ? "badge-pos" :
+          d.breadth.regime.includes("Defensive") ? "badge-neg" : "badge-warn"
+        );
+
+        const syncTxt = document.getElementById("syncStatusText");
+        syncTxt.textContent = `${sourceLabel || "Synced"} • ${d.meta.fetchedAt}`;
+        document.getElementById("syncDot").className = "w-2 h-2 rounded-full bg-[var(--success)] shrink-0";
+        document.getElementById("footerMeta").textContent =
+          `${d.meta.stockCount} NSE 200 Equities + ${d.sectors.length} Sector Indices • Last Trading Session: ${d.meta.lastTradingDate} • Updated: ${d.meta.fetchedAt}`;
+      }
+
+      async function autoSyncLiveData({ force = false, silent = false } = {}) {
+        const btn = document.getElementById("btnSyncNow");
+        const dot = document.getElementById("syncDot");
+        const txt = document.getElementById("syncStatusText");
+        if (dot) dot.className = "w-2 h-2 rounded-full bg-[var(--warning)] animate-pulse shrink-0";
+        if (txt && !silent) txt.textContent = "Fetching live NSE feed...";
+        if (btn) btn.disabled = true;
+
+        // Candidate endpoints when served via local server.py (relative /api/market-data or localhost:8765)
+        const endpoints = [];
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+          endpoints.push(`/api/market-data${force ? "?force=1" : ""}`);
+          endpoints.push(`./market_data.json?t=${Date.now()}`);
+        }
+
+        let updated = false;
+        for (const url of endpoints) {
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), force ? 25000 : 3500);
+            const resp = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+            clearTimeout(timer);
+            if (resp.ok) {
+              const json = await resp.json();
+              if (json && Array.isArray(json.stocks) && json.stocks.length > 0) {
+                applyDataset(json, "Live Auto-Synced");
+                if (!silent) showBanner(`Live NSE data refreshed (${json.meta.stockCount} stocks • ${json.meta.fetchedAt}).`);
+                updated = true;
+                break;
+              }
+            }
+          } catch (_) {
+            // Expected in sandboxed standalone HTML artifact where external/localhost fetch is blocked by CSP
+          }
+        }
+
+        if (!updated && state.data) {
+          updateHeader("Snapshot Active");
+          if (!silent) {
+            showBanner(
+              `Running in standalone mode with latest embedded NSE snapshot (${state.data.meta.fetchedAt}). ` +
+              `For continuous live auto-sync on open, run "python3 server.py" in /home/antigravity/nse-trading-dashboard/ or click "Import JSON".`
+            );
+          }
+        }
+        if (btn) btn.disabled = false;
+      }
+
+      function configureAutoRefresh() {
+        if (state.refreshTimer) {
+          clearInterval(state.refreshTimer);
+          state.refreshTimer = null;
+        }
+        const val = document.getElementById("autoRefreshSelect").value;
+        try { localStorage.setItem(STORAGE_REFRESH, val); } catch (_) {}
+        const sec = Number(val);
+        if (!Number.isNaN(sec) && sec > 0) {
+          state.refreshTimer = setInterval(() => autoSyncLiveData({ force: false, silent: true }), sec * 1000);
+        }
+      }
+
+      // ---------------- NAVIGATION ----------------
+      function renderNav() {
+        const nav = document.getElementById("navTabs");
+        const boCount = state.data ? state.data.stocks.filter((s) => s.boStatus.includes("Breakout") || s.boStatus === "Approaching Resistance").length : 0;
+        const slCount = state.shortlist.size;
+
+        nav.innerHTML = PAGES.map((p) => {
+          const active = state.activePage === p.id;
+          let pill = "";
+          if (p.id === "breakout" && boCount) pill = `<span class="ml-1 px-1.5 py-0.2 rounded-full text-[11px] ${active ? "bg-black/20" : "bg-[var(--background)]"}">${boCount}</span>`;
+          if (p.id === "risk" && slCount) pill = `<span class="ml-1 px-1.5 py-0.2 rounded-full text-[11px] ${active ? "bg-black/20" : "bg-[var(--background)]"}">★${slCount}</span>`;
+          return `<button type="button" data-page="${p.id}"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer flex items-center gap-1 ${
+              active
+                ? "bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold"
+                : "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--sidebar)]"
+            }">
+            <span class="opacity-70">${p.num}.</span><span>${p.label}</span>${pill}
+          </button>`;
+        }).join("");
+      }
+
+      function switchPage(pageId) {
+        state.activePage = pageId;
+        renderNav();
+        renderActivePage();
+      }
+
+      function renderActivePage() {
+        if (!state.data) return;
+        const c = document.getElementById("pageContainer");
+        switch (state.activePage) {
+          case "scanner": renderScannerPage(c); break;
+          case "breakout": renderBreakoutPage(c); break;
+          case "momentum": renderMomentumPage(c); break;
+          case "technical": renderTechnicalPage(c); break;
+          case "fundamental": renderFundamentalPage(c); break;
+          case "risk": renderRiskPage(c); break;
+          case "report": renderReportPage(c); break;
+        }
+      }
+
+      // ================================================================
+      // PAGE 1: STOCK MARKET SCANNER
+      // ================================================================
+      function renderScannerPage(container) {
+        const st = state.scanner;
+        const stocks = state.data.stocks;
+        const sectors = getSectorsList();
+
+        const filtered = stocks.filter((s) => {
+          if (st.search && !(s.symbol.toLowerCase().includes(st.search) || s.name.toLowerCase().includes(st.search) || s.sector.toLowerCase().includes(st.search))) return false;
+          if (st.sector !== "ALL" && s.sector !== st.sector) return false;
+          if (s.turnoverCr < st.minLiq) return false;
+          if (s.rvol < st.minRvol) return false;
+          if (st.mode === "OPPORTUNITIES" && !(s.scannerScore >= 62 && s.techSignal.includes("Bullish") && s.turnoverCr >= 25)) return false;
+          if (st.mode === "BULL_STACK" && s.emaAlign !== "Full Bullish") return false;
+          if (st.mode === "SHORTLIST" && !state.shortlist.has(s.symbol)) return false;
+          return true;
+        });
+
+        const sorted = sortRows(filtered, st.sortKey, st.sortDir);
+        const oppCount = stocks.filter((s) => s.scannerScore >= 62 && s.techSignal.includes("Bullish") && s.turnoverCr >= 25).length;
+        const highLiq = stocks.filter((s) => s.turnoverCr >= 50).length;
+        const volSurge = stocks.filter((s) => s.rvol >= 1.5).length;
+
+        container.innerHTML = `
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            ${kpiCard("NSE Universe Scanned", `${stocks.length} Stocks`, `${state.data.breadth.advances} Adv / ${state.data.breadth.declines} Dec`)}
+            ${kpiCard("High-Conviction Setups", `${oppCount} Opportunities`, "Score ≥ 62, Bullish & Liquid", "var(--success)")}
+            ${kpiCard("High Liquidity (≥ ₹50 Cr)", `${highLiq} Stocks`, "Institutional & High turnover")}
+            ${kpiCard("Volume Surge (RVOL ≥ 1.5x)", `${volSurge} Stocks`, `${state.shortlist.size} Starred in Shortlist`, "var(--primary)")}
+          </div>
+
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div class="p-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 class="text-sm font-bold">Stock Market Scanner — Momentum, Volume, Liquidity &amp; Trend Strength</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Click any column header to sort. Star (★) promising setups to evaluate in Trade &amp; Risk Calculator.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="scanSearch" type="text" value="${esc(st.search)}" placeholder="Search symbol / name..."
+                  class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs outline-none w-44" />
+                <select id="scanSector" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  ${sectors.map((sec) => `<option value="${esc(sec)}" ${st.sector === sec ? "selected" : ""}>${sec === "ALL" ? "All Sectors" : esc(sec)}</option>`).join("")}
+                </select>
+                <select id="scanLiq" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  <option value="0" ${st.minLiq === 0 ? "selected" : ""}>Liq: Any</option>
+                  <option value="15" ${st.minLiq === 15 ? "selected" : ""}>Liq ≥ ₹15 Cr</option>
+                  <option value="50" ${st.minLiq === 50 ? "selected" : ""}>Liq ≥ ₹50 Cr</option>
+                  <option value="200" ${st.minLiq === 200 ? "selected" : ""}>Liq ≥ ₹200 Cr</option>
+                </select>
+                <select id="scanRvol" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  <option value="0" ${st.minRvol === 0 ? "selected" : ""}>RVOL: Any</option>
+                  <option value="1.2" ${st.minRvol === 1.2 ? "selected" : ""}>RVOL ≥ 1.2x</option>
+                  <option value="1.5" ${st.minRvol === 1.5 ? "selected" : ""}>RVOL ≥ 1.5x</option>
+                  <option value="2.0" ${st.minRvol === 2.0 ? "selected" : ""}>RVOL ≥ 2.0x</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="px-3.5 py-2 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${[
+                  ["ALL", "All Stocks"],
+                  ["OPPORTUNITIES", `Shortlisted Opportunities (${oppCount})`],
+                  ["BULL_STACK", "Full Bullish EMA Stack"],
+                  ["SHORTLIST", `My Watchlist ★ (${state.shortlist.size})`],
+                ].map(([val, lbl]) => `
+                  <button type="button" data-scan-mode="${val}" class="px-2.5 py-1 rounded-md cursor-pointer transition ${st.mode === val ? "bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold" : "bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}">${lbl}</button>
+                `).join("")}
+              </div>
+              <span class="text-[var(--muted-foreground)] tabular-nums">Showing <strong>${sorted.length}</strong> of ${stocks.length}</span>
+            </div>
+
+            <div class="overflow-x-auto max-h-[600px]">
+              <table class="data-table w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    ${thSort("Stock", "symbol", "scanner")}
+                    ${thSort("LTP", "price", "scanner", "sortKey", "sortDir", "right")}
+                    ${thSort("1D %", "chg1d", "scanner", "sortKey", "sortDir", "right")}
+                    ${thSort("1M %", "ret1m", "scanner", "sortKey", "sortDir", "right")}
+                    ${thSort("Momentum", "momentumScore", "scanner")}
+                    ${thSort("RVOL", "rvol", "scanner", "sortKey", "sortDir", "right")}
+                    ${thSort("Liquidity (Avg)", "turnoverCr", "scanner", "sortKey", "sortDir", "right")}
+                    ${thSort("Trend (ADX / EMA)", "trendQuality", "scanner")}
+                    ${thSort("Scanner Score", "scannerScore", "scanner")}
+                    <th class="px-3 py-2.5 text-left font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Supporting Data</th>
+                    <th class="px-3 py-2.5 text-right font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--card-border)]">
+                  ${sorted.length ? sorted.map((s) => `
+                    <tr class="row-hover transition">
+                      <td class="px-3 py-2.5">
+                        <div class="font-bold text-[var(--foreground)] cursor-pointer hover:text-[var(--primary)]" data-action="chart" data-sym="${esc(s.symbol)}">${esc(s.symbol)}</div>
+                        <div class="text-[var(--muted-foreground)] text-xs truncate max-w-[165px]">${esc(s.name)} · ${esc(s.sector)}</div>
+                      </td>
+                      <td class="px-3 py-2.5 text-right font-semibold tabular-nums">${fmtInr(s.price)}</td>
+                      <td class="px-3 py-2.5 text-right font-semibold tabular-nums ${pctColor(s.chg1d)}">${fmtPct(s.chg1d)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums ${pctColor(s.ret1m)}">${fmtPct(s.ret1m, 1)}</td>
+                      <td class="px-3 py-2.5">${scoreBar(s.momentumScore)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums font-semibold ${s.rvol >= 1.5 ? "text-[var(--success)]" : s.rvol >= 1.1 ? "text-[var(--foreground)]" : "text-[var(--muted-foreground)]"}">${fmtNum(s.rvol, 2)}x</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums">
+                        <div class="font-medium">${fmtCr(s.turnoverCr)}</div>
+                        <div class="text-[var(--muted-foreground)]">${esc(s.liquidityTier)}</div>
+                      </td>
+                      <td class="px-3 py-2.5">
+                        <div class="font-medium">${esc(s.emaAlign)}</div>
+                        <div class="text-[var(--muted-foreground)] tabular-nums">ADX ${fmtNum(s.adx, 1)} · TQ ${s.trendQuality}</div>
+                      </td>
+                      <td class="px-3 py-2.5">${scoreBar(s.scannerScore)}</td>
+                      <td class="px-3 py-2.5 max-w-[230px] whitespace-normal">
+                        <div class="flex flex-wrap gap-1">
+                          ${signalBadge(s.techSignal)}
+                          <span class="px-1.5 py-0.5 rounded text-xs badge-muted">RSI ${s.rsi}</span>
+                          <span class="px-1.5 py-0.5 rounded text-xs ${s.rsNifty >= 0 ? "badge-pos" : "badge-neg"}">RS ${fmtPct(s.rsNifty, 1)}</span>
+                        </div>
+                      </td>
+                      <td class="px-3 py-2.5 text-right">${actionButtons(s.symbol)}</td>
+                    </tr>
+                  `).join("") : `<tr><td colspan="11" class="px-4 py-8 text-center text-[var(--muted-foreground)]">No stocks match your current scanner filters.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        `;
+
+        document.getElementById("scanSearch").oninput = (e) => { st.search = e.target.value.trim().toLowerCase(); renderScannerPage(container); };
+        document.getElementById("scanSector").onchange = (e) => { st.sector = e.target.value; renderScannerPage(container); };
+        document.getElementById("scanLiq").onchange = (e) => { st.minLiq = Number(e.target.value); renderScannerPage(container); };
+        document.getElementById("scanRvol").onchange = (e) => { st.minRvol = Number(e.target.value); renderScannerPage(container); };
+        container.querySelectorAll("[data-scan-mode]").forEach((btn) => {
+          btn.onclick = () => { st.mode = btn.dataset.scanMode; renderScannerPage(container); };
+        });
+      }
+
+      // ================================================================
+      // PAGE 2: BREAKOUT FINDER
+      // ================================================================
+      function renderBreakoutPage(container) {
+        const st = state.breakout;
+        const stocks = state.data.stocks;
+        const sectors = getSectorsList();
+
+        const confirmed = stocks.filter((s) => s.boStatus.includes("Confirmed Breakout"));
+        const approaching = stocks.filter((s) => s.boStatus === "Approaching Resistance");
+        const unconfirmed = stocks.filter((s) => s.boStatus === "Unconfirmed Breakout");
+        const highRisk = stocks.filter((s) => s.fbRiskLevel === "High");
+
+        const filtered = stocks.filter((s) => {
+          if (st.search && !(s.symbol.toLowerCase().includes(st.search) || s.name.toLowerCase().includes(st.search))) return false;
+          if (st.sector !== "ALL" && s.sector !== st.sector) return false;
+          if (st.status === "CONFIRMED" && !s.boStatus.includes("Confirmed Breakout")) return false;
+          if (st.status === "APPROACHING" && s.boStatus !== "Approaching Resistance") return false;
+          if (st.status === "UNCONFIRMED" && s.boStatus !== "Unconfirmed Breakout") return false;
+          if (st.status === "ACTIONABLE" && !(s.boStatus.includes("Confirmed") || s.boStatus === "Approaching Resistance")) return false;
+          if (st.lowRiskOnly && s.fbRiskLevel !== "Low") return false;
+          return true;
+        });
+
+        const sorted = sortRows(filtered, st.sortKey, st.sortDir);
+
+        container.innerHTML = `
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            ${kpiCard("Confirmed Breakouts", `${confirmed.length} ${confirmed.length === 1 ? "Stock" : "Stocks"}`, "20D / 50D high + RVOL & Supertrend", "var(--success)")}
+            ${kpiCard("Approaching Resistance", `${approaching.length} ${approaching.length === 1 ? "Stock" : "Stocks"}`, "Within 3.5% of key breakout level", "var(--primary)")}
+            ${kpiCard("Unconfirmed Breakouts", `${unconfirmed.length} ${unconfirmed.length === 1 ? "Stock" : "Stocks"}`, "Needs volume or candle confirmation", "var(--warning)")}
+            ${kpiCard("High False-Breakout Risk", `${highRisk.length} Flagged`, "Wick rejection, low vol, or stretched", "var(--error)")}
+          </div>
+
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div class="p-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 class="text-sm font-bold">Breakout Finder &amp; False-Breakout Risk Radar</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Confirms resistance breakouts across Volume (RVOL), Price Action, Supertrend (10,3), RSI (14) &amp; EMAs while flagging false-breakout traps.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="boSearch" type="text" value="${esc(st.search)}" placeholder="Search symbol..."
+                  class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs outline-none w-40" />
+                <select id="boSector" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  ${sectors.map((sec) => `<option value="${esc(sec)}" ${st.sector === sec ? "selected" : ""}>${sec === "ALL" ? "All Sectors" : esc(sec)}</option>`).join("")}
+                </select>
+                <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5">
+                  <input id="boLowRisk" type="checkbox" ${st.lowRiskOnly ? "checked" : ""} class="accent-[var(--primary)]" />
+                  <span>Low False-BO Risk Only</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="px-3.5 py-2 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${[
+                  ["ALL", "All Universe"],
+                  ["ACTIONABLE", `Confirmed + Approaching (${confirmed.length + approaching.length})`],
+                  ["CONFIRMED", `Confirmed Breakouts (${confirmed.length})`],
+                  ["APPROACHING", `Approaching Resistance (${approaching.length})`],
+                  ["UNCONFIRMED", `Unconfirmed / Watch (${unconfirmed.length})`],
+                ].map(([val, lbl]) => `
+                  <button type="button" data-bo-status="${val}" class="px-2.5 py-1 rounded-md cursor-pointer transition ${st.status === val ? "bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold" : "bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}">${lbl}</button>
+                `).join("")}
+              </div>
+              <span class="text-[var(--muted-foreground)] tabular-nums">Showing <strong>${sorted.length}</strong> stocks</span>
+            </div>
+
+            <div class="overflow-x-auto max-h-[600px]">
+              <table class="data-table w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    ${thSort("Stock", "symbol", "breakout")}
+                    ${thSort("Breakout Status", "boStatus", "breakout")}
+                    ${thSort("LTP vs R1", "distResPct", "breakout", "sortKey", "sortDir", "right")}
+                    <th class="px-3 py-2.5 text-left font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Confirmation Matrix (Vol · PA · ST · RSI · EMA)</th>
+                    ${thSort("BO Score", "boScore", "breakout")}
+                    ${thSort("False-BO Risk", "fbRiskScore", "breakout")}
+                    <th class="px-3 py-2.5 text-left font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">False-Breakout Risk Flags</th>
+                    <th class="px-3 py-2.5 text-right font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--card-border)]">
+                  ${sorted.length ? sorted.map((s) => {
+                    const volOk = s.rvol >= 1.25;
+                    const paOk = s.closePosPct >= 60 && s.upperWickPct <= 35;
+                    const stOk = s.supertrendDir === "Bullish";
+                    const rsiOk = s.rsi >= 50 && s.rsi <= 74;
+                    const emaOk = s.emaAlign.includes("Bullish");
+                    const chip = (ok, txt) => `<span class="px-1.5 py-0.5 rounded text-xs font-medium ${ok ? "badge-pos" : "badge-muted"}">${ok ? "✓" : "✗"} ${txt}</span>`;
+                    return `
+                    <tr class="row-hover transition">
+                      <td class="px-3 py-2.5">
+                        <div class="font-bold cursor-pointer hover:text-[var(--primary)]" data-action="chart" data-sym="${esc(s.symbol)}">${esc(s.symbol)}</div>
+                        <div class="text-[var(--muted-foreground)]">${esc(s.sector)} · ${fmtInr(s.price)}</div>
+                      </td>
+                      <td class="px-3 py-2.5">${boBadge(s.boStatus)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums">
+                        <div class="font-semibold ${pctColor(s.distResPct)}">${fmtPct(s.distResPct, 2)}</div>
+                        <div class="text-[var(--muted-foreground)]">R1 ${fmtInr(s.resistance1)}</div>
+                      </td>
+                      <td class="px-3 py-2.5 whitespace-normal">
+                        <div class="flex flex-wrap gap-1">
+                          ${chip(volOk, `Vol ${s.rvol}x`)}
+                          ${chip(paOk, `PA ${s.closePosPct}%`)}
+                          ${chip(stOk, `ST ${s.supertrendDir === "Bullish" ? "Bull" : "Bear"}`)}
+                          ${chip(rsiOk, `RSI ${s.rsi}`)}
+                          ${chip(emaOk, `EMA`)}
+                        </div>
+                      </td>
+                      <td class="px-3 py-2.5">${scoreBar(s.boScore)}</td>
+                      <td class="px-3 py-2.5">${riskBadge(s.fbRiskLevel, s.fbRiskScore)}</td>
+                      <td class="px-3 py-2.5 whitespace-normal max-w-[260px]">
+                        ${s.fbFlags.length
+                          ? `<div class="flex flex-wrap gap-1">${s.fbFlags.map((fl) => `<span class="px-1.5 py-0.5 rounded text-xs badge-neg">${esc(fl)}</span>`).join("")}</div>`
+                          : `<span class="text-[var(--success)] font-medium">Clean structure — no trap flags</span>`
+                        }
+                      </td>
+                      <td class="px-3 py-2.5 text-right">${actionButtons(s.symbol)}</td>
+                    </tr>`;
+                  }).join("") : `<tr><td colspan="8" class="px-4 py-8 text-center text-[var(--muted-foreground)]">No stocks match your breakout criteria.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        `;
+
+        document.getElementById("boSearch").oninput = (e) => { st.search = e.target.value.trim().toLowerCase(); renderBreakoutPage(container); };
+        document.getElementById("boSector").onchange = (e) => { st.sector = e.target.value; renderBreakoutPage(container); };
+        document.getElementById("boLowRisk").onchange = (e) => { st.lowRiskOnly = e.target.checked; renderBreakoutPage(container); };
+        container.querySelectorAll("[data-bo-status]").forEach((btn) => {
+          btn.onclick = () => { st.status = btn.dataset.boStatus; renderBreakoutPage(container); };
+        });
+      }
+
+      // ================================================================
+      // PAGE 3: MOMENTUM STOCK FINDER
+      // ================================================================
+      function renderMomentumPage(container) {
+        const st = state.momentum;
+        const stocks = state.data.stocks;
+        const sectors = getSectorsList();
+
+        const outNifty = stocks.filter((s) => s.rsNifty > 0).length;
+        const outBoth = stocks.filter((s) => s.rsNifty > 0 && s.rsSector > 0).length;
+        const topLeader = [...stocks].sort((a, b) => b.momentumScore - a.momentumScore)[0];
+
+        const filtered = stocks.filter((s) => {
+          if (st.search && !(s.symbol.toLowerCase().includes(st.search) || s.name.toLowerCase().includes(st.search))) return false;
+          if (st.sector !== "ALL" && s.sector !== st.sector) return false;
+          if (st.posRsOnly && !(s.rsNifty > 0 && s.rsSector > 0)) return false;
+          if (s.volExpansion < st.minVolExp) return false;
+          return true;
+        });
+
+        const sorted = sortRows(filtered, st.sortKey, st.sortDir);
+
+        container.innerHTML = `
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            ${kpiCard("Outperforming Nifty 50", `${outNifty} / ${stocks.length}`, `${Math.round(outNifty / stocks.length * 100)}% of NSE universe`, "var(--success)")}
+            ${kpiCard("Dual RS Leaders", `${outBoth} Stocks`, "Beating BOTH Nifty 50 & Sector Index", "var(--primary)")}
+            ${kpiCard("#1 Momentum Leader", topLeader ? topLeader.symbol : "—", topLeader ? `Score ${topLeader.momentumScore} · RS ${fmtPct(topLeader.rsNifty, 1)} vs Nifty` : "")}
+            ${kpiCard("Nifty 50 Benchmark", fmtPct(state.data.nifty50.ret1m, 1) + " (1M)", `3M: ${fmtPct(state.data.nifty50.ret3m, 1)} · 6M: ${fmtPct(state.data.nifty50.ret6m, 1)}`)}
+          </div>
+
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div>
+                <h2 class="text-sm font-bold">Top 10 Relative Strength Leaders (Alpha vs Nifty 50 &amp; Sector Index)</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Composite 1M/3M outperformance plotted side-by-side against benchmark and sector.</p>
+              </div>
+              <div class="flex items-center gap-3 text-xs">
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:var(--chart-1)"></span>RS vs Nifty 50 (%)</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:var(--chart-2)"></span>RS vs Sector (%)</span>
+              </div>
+            </div>
+            <div class="w-full overflow-x-auto">
+              <canvas id="momentumChart" height="210" class="w-full block"></canvas>
+            </div>
+          </section>
+
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div class="p-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 class="text-sm font-bold">Momentum Stock Leaderboard — Relative Strength, Volume Expansion &amp; Trend Quality</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Ranked by composite Momentum Score (30% RS vs Nifty, 20% RS vs Sector, 20% ROC, 15% Vol Expansion, 15% Trend Quality).</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="momSearch" type="text" value="${esc(st.search)}" placeholder="Search symbol..."
+                  class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs outline-none w-40" />
+                <select id="momSector" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  ${sectors.map((sec) => `<option value="${esc(sec)}" ${st.sector === sec ? "selected" : ""}>${sec === "ALL" ? "All Sectors" : esc(sec)}</option>`).join("")}
+                </select>
+                <select id="momVolExp" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  <option value="0" ${st.minVolExp === 0 ? "selected" : ""}>Vol Exp: Any</option>
+                  <option value="1.0" ${st.minVolExp === 1.0 ? "selected" : ""}>5D/20D ≥ 1.0x</option>
+                  <option value="1.2" ${st.minVolExp === 1.2 ? "selected" : ""}>5D/20D ≥ 1.2x</option>
+                  <option value="1.5" ${st.minVolExp === 1.5 ? "selected" : ""}>5D/20D ≥ 1.5x</option>
+                </select>
+                <label class="flex items-center gap-1.5 text-xs cursor-pointer bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5">
+                  <input id="momPosRs" type="checkbox" ${st.posRsOnly ? "checked" : ""} class="accent-[var(--primary)]" />
+                  <span>Positive RS vs Nifty &amp; Sector</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-[560px]">
+              <table class="data-table w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    ${thSort("Rank", "momentumRank", "momentum", "sortKey", "sortDir", "center")}
+                    ${thSort("Stock", "symbol", "momentum")}
+                    ${thSort("LTP", "price", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("1M %", "ret1m", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("3M %", "ret3m", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("6M %", "ret6m", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("RS vs Nifty 50", "rsNifty", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("RS vs Sector", "rsSector", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("Vol Expansion", "volExpansion", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("Trend Quality", "trendQuality", "momentum")}
+                    ${thSort("Momentum Score", "momentumScore", "momentum")}
+                    <th class="px-3 py-2.5 text-right font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--card-border)]">
+                  ${sorted.map((s) => `
+                    <tr class="row-hover transition">
+                      <td class="px-3 py-2.5 text-center font-bold tabular-nums text-[var(--muted-foreground)]">#${s.momentumRank}</td>
+                      <td class="px-3 py-2.5">
+                        <div class="font-bold cursor-pointer hover:text-[var(--primary)]" data-action="chart" data-sym="${esc(s.symbol)}">${esc(s.symbol)}</div>
+                        <div class="text-[var(--muted-foreground)]">${esc(s.sector)}</div>
+                      </td>
+                      <td class="px-3 py-2.5 text-right tabular-nums">
+                        <div class="font-semibold">${fmtInr(s.price)}</div>
+                        <div class="${pctColor(s.chg1d)}">${fmtPct(s.chg1d)}</div>
+                      </td>
+                      <td class="px-3 py-2.5 text-right tabular-nums font-medium ${pctColor(s.ret1m)}">${fmtPct(s.ret1m, 1)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums font-medium ${pctColor(s.ret3m)}">${fmtPct(s.ret3m, 1)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums font-medium ${pctColor(s.ret6m)}">${fmtPct(s.ret6m, 1)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums font-bold ${pctColor(s.rsNifty)}">${fmtPct(s.rsNifty, 1)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums font-semibold ${pctColor(s.rsSector)}">${fmtPct(s.rsSector, 1)}</td>
+                      <td class="px-3 py-2.5 text-right tabular-nums">
+                        <div class="font-semibold ${s.volExpansion >= 1.2 ? "text-[var(--success)]" : ""}">${fmtNum(s.volExpansion, 2)}x</div>
+                        <div class="text-[var(--muted-foreground)]">RVOL ${fmtNum(s.rvol, 2)}x</div>
+                      </td>
+                      <td class="px-3 py-2.5">${scoreBar(s.trendQuality)}</td>
+                      <td class="px-3 py-2.5">${scoreBar(s.momentumScore)}</td>
+                      <td class="px-3 py-2.5 text-right">${actionButtons(s.symbol)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        `;
+
+        document.getElementById("momSearch").oninput = (e) => { st.search = e.target.value.trim().toLowerCase(); renderMomentumPage(container); };
+        document.getElementById("momSector").onchange = (e) => { st.sector = e.target.value; renderMomentumPage(container); };
+        document.getElementById("momVolExp").onchange = (e) => { st.minVolExp = Number(e.target.value); renderMomentumPage(container); };
+        document.getElementById("momPosRs").onchange = (e) => { st.posRsOnly = e.target.checked; renderMomentumPage(container); };
+
+        requestAnimationFrame(drawMomentumChart);
+      }
+
+      function drawMomentumChart() {
+        const canvas = document.getElementById("momentumChart");
+        if (!canvas || !state.data) return;
+        const top10 = [...state.data.stocks].sort((a, b) => b.momentumScore - a.momentumScore).slice(0, 10);
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.max(580, canvas.parentElement.clientWidth - 4);
+        const height = 215;
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        canvas.style.width = width + "px";
+        canvas.style.height = height + "px";
+        const ctx = canvas.getContext("2d");
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+
+        const fg = getCssVar("--foreground");
+        const muted = getCssVar("--muted-foreground");
+        const border = getCssVar("--border");
+        const c1 = getCssVar("--chart-1");
+        const c2 = getCssVar("--chart-2");
+
+        const pad = { top: 18, right: 16, bottom: 38, left: 46 };
+        const plotW = width - pad.left - pad.right;
+        const plotH = height - pad.top - pad.bottom;
+
+        const vals = top10.flatMap((s) => [s.rsNifty, s.rsSector, 0]);
+        const maxV = Math.max(10, Math.ceil(Math.max(...vals) / 5) * 5);
+        const minV = Math.min(0, Math.floor(Math.min(...vals) / 5) * 5);
+        const yOf = (v) => pad.top + plotH - ((v - minV) / (maxV - minV || 1)) * plotH;
+        const yZero = yOf(0);
+
+        // Grid
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1;
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.fillStyle = muted;
+        ctx.textAlign = "right";
+        for (let i = 0; i <= 4; i++) {
+          const v = minV + ((maxV - minV) * i) / 4;
+          const y = yOf(v);
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y);
+          ctx.lineTo(width - pad.right, y);
+          ctx.stroke();
+          ctx.fillText(v.toFixed(0) + "%", pad.left - 6, y + 4);
+        }
+
+        const groupW = plotW / top10.length;
+        const barW = Math.min(22, groupW * 0.34);
+
+        top10.forEach((s, idx) => {
+          const cx = pad.left + groupW * idx + groupW / 2;
+          // Bar 1: RS vs Nifty
+          const y1 = yOf(s.rsNifty);
+          ctx.fillStyle = c1;
+          ctx.fillRect(cx - barW - 2, Math.min(y1, yZero), barW, Math.max(2, Math.abs(yZero - y1)));
+          // Bar 2: RS vs Sector
+          const y2 = yOf(s.rsSector);
+          ctx.fillStyle = c2;
+          ctx.fillRect(cx + 2, Math.min(y2, yZero), barW, Math.max(2, Math.abs(yZero - y2)));
+
+          // Label
+          ctx.fillStyle = fg;
+          ctx.textAlign = "center";
+          ctx.font = "12px system-ui, sans-serif";
+          ctx.fillText(s.symbol.slice(0, 9), cx, height - 16);
+        });
+      }
+
+      // ================================================================
+      // PAGE 4: TECHNICAL ANALYSIS (NSE 200)
+      // ================================================================
+      function renderTechnicalPage(container) {
+        const st = state.technical;
+        const stocks = state.data.stocks;
+        const sectors = getSectorsList();
+        const sel = getStock(state.selectedTechSymbol) || stocks[0];
+        state.selectedTechSymbol = sel.symbol;
+
+        const filtered = stocks.filter((s) => {
+          if (st.search && !(s.symbol.toLowerCase().includes(st.search) || s.name.toLowerCase().includes(st.search))) return false;
+          if (st.sector !== "ALL" && s.sector !== st.sector) return false;
+          if (st.signal === "BULL" && !s.techSignal.includes("Bullish")) return false;
+          if (st.signal === "BEAR" && !s.techSignal.includes("Bearish")) return false;
+          if (st.signal === "NEUTRAL" && s.techSignal !== "Neutral") return false;
+          if (st.stDir !== "ALL" && s.supertrendDir !== st.stDir) return false;
+          return true;
+        });
+
+        const sorted = sortRows(filtered, st.sortKey, st.sortDir);
+
+        container.innerHTML = `
+          <!-- TOP INTERACTIVE TECHNICAL CHART + SIGNAL SUMMARY -->
+          <div class="grid grid-cols-1 xl:grid-cols-3 gap-3">
+            <section class="xl:col-span-2 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col gap-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="techStockSelect" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs font-bold">
+                    ${[...stocks].sort((a, b) => a.symbol.localeCompare(b.symbol)).map((s) =>
+                      `<option value="${esc(s.symbol)}" ${s.symbol === sel.symbol ? "selected" : ""}>${esc(s.symbol)} — ${esc(s.name)}</option>`
+                    ).join("")}
+                  </select>
+                  ${tvLinkBtn(sel.symbol, "TV Chart")}
+                  <span class="font-bold text-sm tabular-nums">${fmtInr(sel.price)}</span>
+                  <span class="font-semibold text-xs tabular-nums ${pctColor(sel.chg1d)}">${fmtPct(sel.chg1d)}</span>
+                  ${signalBadge(sel.techSignal)}
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                  ${[
+                    ["ema20", "EMA 20", "var(--chart-1)"],
+                    ["ema50", "EMA 50", "var(--chart-2)"],
+                    ["vwap", "VWAP", "var(--chart-3)"],
+                    ["vwma", "VWMA 10", "var(--chart-4)"],
+                    ["supertrend", "Supertrend", "var(--success)"],
+                    ["sr", "S/R", "var(--error)"],
+                    ["inv", "Invalidation", "var(--warning)"],
+                    ["stochRsi", "Stoch RSI", "var(--chart-5)"],
+                  ].map(([k, lbl, dotCol]) => `
+                    <button type="button" data-overlay="${k}" class="px-2 py-1 rounded border text-xs cursor-pointer inline-flex items-center gap-1.5 ${state.techOverlays[k] ? "border-[var(--primary)] bg-[var(--sidebar)] text-[var(--foreground)] font-medium" : "border-[var(--border)] text-[var(--muted-foreground)]"}">
+                      <span class="w-2 h-2 rounded-full inline-block" style="background:${dotCol};opacity:${state.techOverlays[k] ? 1 : 0.35}"></span>${lbl}
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div id="techHoverInfo" class="text-xs text-[var(--muted-foreground)] tabular-nums bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg px-3 py-1.5 flex flex-wrap gap-x-3.5 gap-y-1">
+                Hover over candles to inspect daily OHLC, EMA 20/50, VWAP, VWMA 10, Supertrend, RSI, MACD &amp; Stochastic RSI (%K/%D).
+              </div>
+
+              <div class="w-full overflow-hidden space-y-1.5">
+                <canvas id="techCandleChart" height="270" class="w-full block cursor-crosshair"></canvas>
+                <div>
+                  <div class="text-xs text-[var(--muted-foreground)] flex items-center justify-between px-1">
+                    <span><strong>RSI (14)</strong> &amp; MACD Histogram</span>
+                    <span class="tabular-nums">RSI: <strong>${fmtNum(sel.rsi, 1)}</strong> · MACD Hist: ${fmtNum(sel.macdHist, 2)}</span>
+                  </div>
+                  <canvas id="techOscChart" height="95" class="w-full block"></canvas>
+                </div>
+                ${state.techOverlays.stochRsi ? `
+                <div>
+                  <div class="text-xs text-[var(--muted-foreground)] flex items-center justify-between px-1">
+                    <span class="flex items-center gap-2">
+                      <strong>Stochastic RSI (14,14,3,3)</strong>
+                      <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 inline-block" style="background:var(--chart-1)"></span>%K</span>
+                      <span class="inline-flex items-center gap-1"><span class="w-2.5 h-0.5 inline-block" style="background:var(--chart-3)"></span>%D</span>
+                    </span>
+                    <span class="tabular-nums">%K: <strong>${fmtNum(sel.stochRsiK, 1)}</strong> · %D: <strong>${fmtNum(sel.stochRsiD, 1)}</strong> · ${esc(sel.stochRsiState || "")}</span>
+                  </div>
+                  <canvas id="techStochChart" height="98" class="w-full block"></canvas>
+                </div>` : ""}
+              </div>
+            </section>
+
+            <!-- TECHNICAL SIGNAL & INVALIDATION PANEL -->
+            <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col justify-between gap-3">
+              <div class="space-y-3">
+                <div class="flex items-start justify-between gap-2 border-b border-[var(--card-border)] pb-2.5">
+                  <div>
+                    <div class="text-xs text-[var(--muted-foreground)]">${esc(sel.sector)} · NSE 200</div>
+                    <h2 class="text-base font-bold">${esc(sel.symbol)} <span class="text-xs font-normal text-[var(--muted-foreground)]">${esc(sel.name)}</span></h2>
+                  </div>
+                  ${signalBadge(sel.techSignal)}
+                </div>
+
+                <div class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg p-3 space-y-1">
+                  <div class="text-xs text-[var(--muted-foreground)] font-medium">Signal Invalidation Level</div>
+                  <div class="flex items-baseline justify-between gap-2">
+                    <span class="text-lg font-bold tabular-nums text-[var(--error)]">${fmtInr(sel.invalidation)}</span>
+                    <span class="text-xs tabular-nums text-[var(--muted-foreground)]">${fmtPct((sel.invalidation - sel.price) / sel.price * 100, 2)} from LTP</span>
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)]">${esc(sel.invalidationReason)}</div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                  ${metricTile("RSI (14)", fmtNum(sel.rsi, 1), sel.rsi > 70 ? "Overbought" : sel.rsi < 30 ? "Oversold" : sel.rsi >= 55 ? "Bullish Zone" : "Neutral/Weak")}
+                  ${metricTile("Stoch RSI (%K / %D)", `${fmtNum(sel.stochRsiK, 1)} / ${fmtNum(sel.stochRsiD, 1)}`, sel.stochRsiState || "14,14,3,3")}
+                  ${metricTile("VWMA (10)", fmtInr(sel.vwma10 ?? sel.vwma20), `${fmtPct(sel.vwmaPct, 1)} vs VWMA 10`)}
+                  ${metricTile("VWAP (20D)", fmtInr(sel.vwap), `${fmtPct(sel.vwapPct, 1)} vs VWAP`)}
+                  ${metricTile("MACD (12,26,9)", fmtNum(sel.macd, 2), sel.macdState)}
+                  ${metricTile("Supertrend (10,3)", fmtInr(sel.supertrend), `${sel.supertrendDir} · ${sel.supertrendFlip}`)}
+                  ${metricTile("EMA 20 / 50", `${fmtInr(sel.ema20, 0)} / ${fmtInr(sel.ema50, 0)}`, sel.emaAlign)}
+                  ${metricTile("EMA 200 / ATR", `${fmtInr(sel.ema200, 0)}`, `ATR ${fmtInr(sel.atr)} (${sel.atrPct}%)`)}
+                </div>
+
+                <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-2.5 text-xs space-y-1.5">
+                  <div class="font-semibold text-[var(--muted-foreground)]">Support &amp; Resistance Ladder</div>
+                  <div class="grid grid-cols-2 gap-2 tabular-nums">
+                    <div><span class="text-[var(--error)] font-semibold">R2:</span> ${fmtInr(sel.resistance2)}</div>
+                    <div><span class="text-[var(--error)] font-semibold">R1:</span> ${fmtInr(sel.resistance1)}</div>
+                    <div><span class="text-[var(--success)] font-semibold">S1:</span> ${fmtInr(sel.support1)}</div>
+                    <div><span class="text-[var(--success)] font-semibold">S2:</span> ${fmtInr(sel.support2)}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 pt-1">
+                <button type="button" data-action="calc" data-sym="${esc(sel.symbol)}" class="flex-1 bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold py-2 rounded-lg text-xs cursor-pointer hover:opacity-90">
+                  Evaluate in Trade &amp; Risk Calc →
+                </button>
+                <button type="button" data-action="fund" data-sym="${esc(sel.symbol)}" class="px-3 py-2 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium cursor-pointer">
+                  Fundamentals
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <!-- FULL NSE 200 TECHNICAL ANALYSIS SCREENER -->
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div class="p-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 class="text-sm font-bold">NSE 200 Technical Analysis Matrix — RSI, Stoch RSI, MACD, VWAP, VWMA (10), EMAs, S/R &amp; Invalidation</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Click any row to load its 60-day interactive candlestick chart &amp; indicator overlays above.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="techSearch" type="text" value="${esc(st.search)}" placeholder="Search NSE 200..."
+                  class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs outline-none w-40" />
+                <select id="techSector" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  ${sectors.map((sec) => `<option value="${esc(sec)}" ${st.sector === sec ? "selected" : ""}>${sec === "ALL" ? "All Sectors" : esc(sec)}</option>`).join("")}
+                </select>
+                <select id="techSigFilter" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  <option value="ALL" ${st.signal === "ALL" ? "selected" : ""}>Signal: All</option>
+                  <option value="BULL" ${st.signal === "BULL" ? "selected" : ""}>Bullish Only</option>
+                  <option value="NEUTRAL" ${st.signal === "NEUTRAL" ? "selected" : ""}>Neutral Only</option>
+                  <option value="BEAR" ${st.signal === "BEAR" ? "selected" : ""}>Bearish Only</option>
+                </select>
+                <select id="techStFilter" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  <option value="ALL" ${st.stDir === "ALL" ? "selected" : ""}>Supertrend: All</option>
+                  <option value="Bullish" ${st.stDir === "Bullish" ? "selected" : ""}>ST Bullish</option>
+                  <option value="Bearish" ${st.stDir === "Bearish" ? "selected" : ""}>ST Bearish</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-[460px]">
+              <table class="data-table w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    ${thSort("Stock", "symbol", "technical")}
+                    ${thSort("LTP", "price", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("Signal", "techSignal", "technical")}
+                    ${thSort("RSI (14)", "rsi", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("Stoch RSI", "stochRsiK", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("MACD", "macdHist", "technical")}
+                    ${thSort("vs VWMA10", "vwmaPct", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("vs VWAP", "vwapPct", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("Support (S1)", "support1", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("Resistance (R1)", "resistance1", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("Invalidation", "invalidation", "technical", "sortKey", "sortDir", "right")}
+                    <th class="px-3 py-2.5 text-right font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--card-border)]">
+                  ${sorted.map((s) => `
+                    <tr class="row-hover cursor-pointer transition ${s.symbol === sel.symbol ? "bg-[var(--sidebar)]" : ""}" data-select-tech="${esc(s.symbol)}">
+                      <td class="px-3 py-2">
+                        <div class="font-bold">${esc(s.symbol)}</div>
+                        <div class="text-[var(--muted-foreground)]">${esc(s.sector)}</div>
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums">
+                        <div class="font-semibold">${fmtInr(s.price)}</div>
+                        <div class="${pctColor(s.chg1d)}">${fmtPct(s.chg1d)}</div>
+                      </td>
+                      <td class="px-3 py-2">${signalBadge(s.techSignal)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-semibold ${s.rsi > 70 ? "text-[var(--warning)]" : s.rsi >= 55 ? "text-[var(--success)]" : s.rsi < 40 ? "text-[var(--error)]" : ""}">${fmtNum(s.rsi, 1)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">
+                        <div class="font-semibold ${s.stochRsiK >= 80 ? "text-[var(--warning)]" : s.stochRsiK <= 20 ? "text-[var(--success)]" : ""}">${fmtNum(s.stochRsiK, 1)} / ${fmtNum(s.stochRsiD, 1)}</div>
+                        <div class="text-[var(--muted-foreground)]">${esc(s.stochRsiState || "")}</div>
+                      </td>
+                      <td class="px-3 py-2">
+                        <span class="px-1.5 py-0.5 rounded text-xs ${s.macdState.includes("Bullish") ? "badge-pos" : "badge-neg"}">${esc(s.macdState)}</span>
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums font-medium ${pctColor(s.vwmaPct)}">${fmtPct(s.vwmaPct, 1)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-medium ${pctColor(s.vwapPct)}">${fmtPct(s.vwapPct, 1)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums text-[var(--success)]">${fmtInr(s.support1)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums text-[var(--error)]">${fmtInr(s.resistance1)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-bold text-[var(--warning)]">${fmtInr(s.invalidation)}</td>
+                      <td class="px-3 py-2 text-right">${actionButtons(s.symbol)}</td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        `;
+
+        document.getElementById("techStockSelect").onchange = (e) => { state.selectedTechSymbol = e.target.value; renderTechnicalPage(container); };
+        document.getElementById("techSearch").oninput = (e) => { st.search = e.target.value.trim().toLowerCase(); renderTechnicalPage(container); };
+        document.getElementById("techSector").onchange = (e) => { st.sector = e.target.value; renderTechnicalPage(container); };
+        document.getElementById("techSigFilter").onchange = (e) => { st.signal = e.target.value; renderTechnicalPage(container); };
+        document.getElementById("techStFilter").onchange = (e) => { st.stDir = e.target.value; renderTechnicalPage(container); };
+        container.querySelectorAll("[data-overlay]").forEach((btn) => {
+          btn.onclick = () => {
+            const k = btn.dataset.overlay;
+            state.techOverlays[k] = !state.techOverlays[k];
+            renderTechnicalPage(container);
+          };
+        });
+        container.querySelectorAll("[data-select-tech]").forEach((tr) => {
+          tr.onclick = (e) => {
+            if (e.target.closest("button, a")) return;
+            state.selectedTechSymbol = tr.dataset.selectTech;
+            renderTechnicalPage(container);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          };
+        });
+
+        requestAnimationFrame(() => drawTechnicalCharts(sel));
+      }
+
+      function hydrateBarIndicators(stock) {
+        if (!stock || !stock.history || !stock.history.length) return [];
+        const rawBars = stock.history;
+        // Backwards-compatible fallback: compute VWMA(10) and StochRSI(14,14,3,3) if missing on older snapshots
+        if (rawBars[0].length >= 16) return rawBars;
+        const rsiArr = rawBars.map((b) => b[11]);
+        const stochRaw = rsiArr.map((r, i) => {
+          const win = rsiArr.slice(Math.max(0, i - 13), i + 1);
+          const lo = Math.min(...win), hi = Math.max(...win);
+          return hi - lo <= 1e-9 ? 50 : ((r - lo) / (hi - lo)) * 100;
+        });
+        const sma = (arr, p) => arr.map((_, i) => {
+          const w = arr.slice(Math.max(0, i - p + 1), i + 1);
+          return w.reduce((a, b) => a + b, 0) / w.length;
+        });
+        const kArr = sma(stochRaw, 3);
+        const dArr = sma(kArr, 3);
+        return rawBars.map((b, i) => {
+          let cv = 0, vv = 0;
+          for (let j = Math.max(0, i - 9); j <= i; j++) {
+            const v = rawBars[j][5] > 0 ? rawBars[j][5] : 1;
+            cv += rawBars[j][4] * v;
+            vv += v;
+          }
+          const vwma = vv > 0 ? Number((cv / vv).toFixed(2)) : b[4];
+          return [...b.slice(0, 13), vwma, Number(kArr[i].toFixed(1)), Number(dArr[i].toFixed(1))];
+        });
+      }
+
+      function drawTechnicalCharts(stock, ids = {}) {
+        const cCanvas = document.getElementById(ids.candle || "techCandleChart");
+        const oCanvas = document.getElementById(ids.osc || "techOscChart");
+        const sCanvas = document.getElementById(ids.stoch || "techStochChart");
+        const hoverEl = document.getElementById(ids.hover || "techHoverInfo");
+        if (!cCanvas || !oCanvas || !stock || !stock.history || !stock.history.length) return;
+
+        // [date,o,h,l,c,v,ema20,ema50,vwap,st,stDir,rsi,macdHist,vwma20,stochK,stochD]
+        const bars = hydrateBarIndicators(stock);
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.max(420, cCanvas.parentElement.clientWidth);
+        const h1 = ids.h1 || 270;
+        const h2 = ids.h2 || 95;
+        const h3 = ids.h3 || 98;
+
+        const pad = { top: 14, right: 64, bottom: 22, left: 10 };
+        const plotW = width - pad.left - pad.right;
+        const plotH = h1 - pad.top - pad.bottom;
+
+        const fg = getCssVar("--foreground");
+        const muted = getCssVar("--muted-foreground");
+        const border = getCssVar("--border");
+        const colUp = getCssVar("--success");
+        const colDn = getCssVar("--error");
+        const colWarn = getCssVar("--warning");
+        const c1 = getCssVar("--chart-1");
+        const c2 = getCssVar("--chart-2");
+        const c3 = getCssVar("--chart-3");
+        const c4 = getCssVar("--chart-4");
+
+        const priceVals = bars.flatMap((b) => [b[2], b[3]]);
+        if (state.techOverlays.sr) priceVals.push(stock.support1, stock.resistance1);
+        if (state.techOverlays.inv) priceVals.push(stock.invalidation);
+        const minP = Math.min(...priceVals) * 0.992;
+        const maxP = Math.max(...priceVals) * 1.008;
+        const yP = (p) => pad.top + plotH - ((p - minP) / (maxP - minP || 1)) * plotH;
+        const step = plotW / bars.length;
+        const xOf = (i) => pad.left + i * step + step / 2;
+
+        function renderMain(hoverIdx = -1) {
+          cCanvas.width = width * dpr;
+          cCanvas.height = h1 * dpr;
+          cCanvas.style.width = width + "px";
+          cCanvas.style.height = h1 + "px";
+          const ctx = cCanvas.getContext("2d");
+          ctx.scale(dpr, dpr);
+          ctx.clearRect(0, 0, width, h1);
+
+          // Horizontal Grid & Right Price Axis
+          ctx.strokeStyle = border;
+          ctx.lineWidth = 1;
+          ctx.font = "12px system-ui, sans-serif";
+          ctx.fillStyle = muted;
+          ctx.textAlign = "left";
+          for (let i = 0; i <= 4; i++) {
+            const p = minP + ((maxP - minP) * i) / 4;
+            const y = yP(p);
+            ctx.beginPath();
+            ctx.moveTo(pad.left, y);
+            ctx.lineTo(width - pad.right, y);
+            ctx.stroke();
+            ctx.fillText(p.toFixed(0), width - pad.right + 6, y + 4);
+          }
+
+          // S/R & Invalidation dashed lines
+          const drawHLine = (val, color, label) => {
+            const y = yP(val);
+            if (y < pad.top || y > h1 - pad.bottom) return;
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(pad.left, y);
+            ctx.lineTo(width - pad.right, y);
+            ctx.stroke();
+            ctx.fillStyle = color;
+            ctx.font = "11px system-ui, sans-serif";
+            ctx.fillText(label, pad.left + 4, y - 3);
+            ctx.restore();
+          };
+          if (state.techOverlays.sr) {
+            drawHLine(stock.resistance1, colDn, `R1 ₹${stock.resistance1}`);
+            drawHLine(stock.support1, colUp, `S1 ₹${stock.support1}`);
+          }
+          if (state.techOverlays.inv) {
+            drawHLine(stock.invalidation, colWarn, `Invalidation ₹${stock.invalidation}`);
+          }
+
+          // Candlesticks
+          const cw = Math.max(2, Math.min(9, step * 0.65));
+          bars.forEach((b, i) => {
+            const x = xOf(i);
+            const up = b[4] >= b[1];
+            const col = up ? colUp : colDn;
+            ctx.strokeStyle = col;
+            ctx.fillStyle = col;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(x, yP(b[2]));
+            ctx.lineTo(x, yP(b[3]));
+            ctx.stroke();
+            const topY = yP(Math.max(b[1], b[4]));
+            const botY = yP(Math.min(b[1], b[4]));
+            ctx.fillRect(x - cw / 2, topY, cw, Math.max(1.5, botY - topY));
+          });
+
+          // Indicator Line helper
+          const drawSeries = (idx, color, lw = 1.5, dashed = false) => {
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lw;
+            if (dashed) ctx.setLineDash([5, 3]);
+            ctx.beginPath();
+            bars.forEach((b, i) => {
+              const x = xOf(i), y = yP(b[idx]);
+              if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+            ctx.restore();
+          };
+          if (state.techOverlays.ema20) drawSeries(6, c1, 1.5);
+          if (state.techOverlays.ema50) drawSeries(7, c2, 1.5);
+          if (state.techOverlays.vwap) drawSeries(8, c3, 1.4);
+          if (state.techOverlays.vwma) drawSeries(13, c4, 1.9, false);
+
+          if (state.techOverlays.supertrend) {
+            for (let i = 1; i < bars.length; i++) {
+              ctx.strokeStyle = bars[i][10] === 1 ? colUp : colDn;
+              ctx.lineWidth = 1.8;
+              ctx.beginPath();
+              ctx.moveTo(xOf(i - 1), yP(bars[i - 1][9]));
+              ctx.lineTo(xOf(i), yP(bars[i][9]));
+              ctx.stroke();
+            }
+          }
+
+          // X-axis Dates
+          ctx.fillStyle = muted;
+          ctx.textAlign = "center";
+          ctx.font = "12px system-ui, sans-serif";
+          const tickEvery = Math.max(1, Math.floor(bars.length / 6));
+          for (let i = 0; i < bars.length; i += tickEvery) {
+            ctx.fillText(bars[i][0].slice(5), xOf(i), h1 - 5);
+          }
+
+          // Hover crosshair
+          if (hoverIdx >= 0 && hoverIdx < bars.length) {
+            const x = xOf(hoverIdx);
+            ctx.save();
+            ctx.strokeStyle = fg;
+            ctx.globalAlpha = 0.35;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(x, pad.top);
+            ctx.lineTo(x, h1 - pad.bottom);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        function renderOsc(hoverIdx = -1) {
+          oCanvas.width = width * dpr;
+          oCanvas.height = h2 * dpr;
+          oCanvas.style.width = width + "px";
+          oCanvas.style.height = h2 + "px";
+          const ctx = oCanvas.getContext("2d");
+          ctx.scale(dpr, dpr);
+          ctx.clearRect(0, 0, width, h2);
+
+          const pTop = 8, pBot = 8, pH = h2 - pTop - pBot;
+          const yRsi = (r) => pTop + pH - (r / 100) * pH;
+
+          ctx.strokeStyle = border;
+          ctx.setLineDash([3, 3]);
+          [30, 50, 70].forEach((lvl) => {
+            const y = yRsi(lvl);
+            ctx.beginPath();
+            ctx.moveTo(pad.left, y);
+            ctx.lineTo(width - pad.right, y);
+            ctx.stroke();
+          });
+          ctx.setLineDash([]);
+          ctx.fillStyle = muted;
+          ctx.font = "12px system-ui, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText("RSI 70", width - pad.right + 6, yRsi(70) + 4);
+          ctx.fillText("RSI 30", width - pad.right + 6, yRsi(30) + 4);
+
+          const maxH = Math.max(0.5, ...bars.map((b) => Math.abs(b[12])));
+          const midY = pTop + pH / 2;
+          const bw = Math.max(1.5, step * 0.55);
+          bars.forEach((b, i) => {
+            const hVal = (b[12] / maxH) * (pH * 0.42);
+            ctx.fillStyle = b[12] >= 0 ? colUp : colDn;
+            ctx.globalAlpha = 0.28;
+            ctx.fillRect(xOf(i) - bw / 2, hVal >= 0 ? midY - hVal : midY, bw, Math.abs(hVal));
+          });
+          ctx.globalAlpha = 1;
+
+          ctx.strokeStyle = c1;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          bars.forEach((b, i) => {
+            const x = xOf(i), y = yRsi(b[11]);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+
+          if (hoverIdx >= 0 && hoverIdx < bars.length) {
+            const x = xOf(hoverIdx);
+            ctx.save();
+            ctx.strokeStyle = fg;
+            ctx.globalAlpha = 0.35;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(x, pTop);
+            ctx.lineTo(x, h2 - pBot);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        function renderStochRsi(hoverIdx = -1) {
+          if (!sCanvas) return;
+          sCanvas.width = width * dpr;
+          sCanvas.height = h3 * dpr;
+          sCanvas.style.width = width + "px";
+          sCanvas.style.height = h3 + "px";
+          const ctx = sCanvas.getContext("2d");
+          ctx.scale(dpr, dpr);
+          ctx.clearRect(0, 0, width, h3);
+
+          const pTop = 8, pBot = 8, pH = h3 - pTop - pBot;
+          const yS = (v) => pTop + pH - (Math.max(0, Math.min(100, v)) / 100) * pH;
+
+          // Subtle 20-80 band shading
+          ctx.save();
+          ctx.fillStyle = c1;
+          ctx.globalAlpha = 0.06;
+          ctx.fillRect(pad.left, yS(80), plotW, yS(20) - yS(80));
+          ctx.restore();
+
+          // 80 / 50 / 20 dashed reference lines
+          ctx.strokeStyle = border;
+          ctx.setLineDash([3, 3]);
+          [20, 50, 80].forEach((lvl) => {
+            const y = yS(lvl);
+            ctx.beginPath();
+            ctx.moveTo(pad.left, y);
+            ctx.lineTo(width - pad.right, y);
+            ctx.stroke();
+          });
+          ctx.setLineDash([]);
+          ctx.fillStyle = muted;
+          ctx.font = "12px system-ui, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText("80 OB", width - pad.right + 6, yS(80) + 4);
+          ctx.fillText("20 OS", width - pad.right + 6, yS(20) + 4);
+
+          // %D line (amber)
+          ctx.strokeStyle = c3;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          bars.forEach((b, i) => {
+            const x = xOf(i), y = yS(b[15]);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+
+          // %K line (blue)
+          ctx.strokeStyle = c1;
+          ctx.lineWidth = 1.7;
+          ctx.beginPath();
+          bars.forEach((b, i) => {
+            const x = xOf(i), y = yS(b[14]);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+
+          if (hoverIdx >= 0 && hoverIdx < bars.length) {
+            const x = xOf(hoverIdx);
+            ctx.save();
+            ctx.strokeStyle = fg;
+            ctx.globalAlpha = 0.35;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(x, pTop);
+            ctx.lineTo(x, h3 - pBot);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        renderMain(-1);
+        renderOsc(-1);
+        renderStochRsi(-1);
+
+        const onMove = (e) => {
+          const rect = cCanvas.getBoundingClientRect();
+          const mx = e.clientX - rect.left;
+          const idx = Math.max(0, Math.min(bars.length - 1, Math.floor((mx - pad.left) / step)));
+          renderMain(idx);
+          renderOsc(idx);
+          renderStochRsi(idx);
+          const b = bars[idx];
+          if (hoverEl && b) {
+            hoverEl.innerHTML = `
+              <span><strong>${b[0]}</strong></span>
+              <span>O: <strong>₹${b[1]}</strong></span>
+              <span>H: <strong>₹${b[2]}</strong></span>
+              <span>L: <strong>₹${b[3]}</strong></span>
+              <span>C: <strong>₹${b[4]}</strong></span>
+              <span>EMA20: ₹${b[6]}</span>
+              <span>VWAP: ₹${b[8]}</span>
+              <span style="color:var(--chart-4)"><strong>VWMA10: ₹${b[13]}</strong></span>
+              <span>ST: ₹${b[9]} (${b[10] === 1 ? "Bull" : "Bear"})</span>
+              <span>RSI: <strong>${b[11]}</strong></span>
+              <span>StochRSI %K/%D: <strong>${b[14]} / ${b[15]}</strong></span>
+            `;
+          }
+        };
+        const onLeave = () => { renderMain(-1); renderOsc(-1); renderStochRsi(-1); };
+        cCanvas.onmousemove = onMove;
+        cCanvas.onmouseleave = onLeave;
+      }
+
+      // ================================================================
+      // PAGE 5: FUNDAMENTAL STOCK RESEARCH
+      // ================================================================
+      function renderFundamentalPage(container) {
+        const st = state.fundamental;
+        const stocks = state.data.stocks;
+        const sectors = getSectorsList();
+        const sel = getStock(state.selectedFundSymbol) || stocks[0];
+        state.selectedFundSymbol = sel.symbol;
+        const f = sel.fundamentals || {};
+
+        const filtered = stocks.filter((s) => {
+          if (st.search && !(s.symbol.toLowerCase().includes(st.search) || s.name.toLowerCase().includes(st.search))) return false;
+          if (st.sector !== "ALL" && s.sector !== st.sector) return false;
+          if (st.valTag !== "ALL" && (s.fundamentals?.valuationTag || "N/A") !== st.valTag) return false;
+          return true;
+        });
+
+        const getters = {
+          fScore: (s) => s.fundamentals?.score,
+          marketCapCr: (s) => s.fundamentals?.marketCapCr,
+          pe: (s) => s.fundamentals?.pe,
+          pb: (s) => s.fundamentals?.pb,
+          roe: (s) => s.fundamentals?.roe,
+          revGrowth: (s) => s.fundamentals?.revGrowth,
+          opMargin: (s) => s.fundamentals?.opMargin,
+          debtToEquity: (s) => s.fundamentals?.debtToEquity,
+          fcfCr: (s) => s.fundamentals?.fcfCr,
+        };
+        const sorted = sortRows(filtered, st.sortKey, st.sortDir, getters);
+
+        container.innerHTML = `
+          <!-- SELECTED COMPANY DEEP-DIVE -->
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--card-border)] pb-3">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <select id="fundStockSelect" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-3 py-1.5 text-xs font-bold">
+                  ${[...stocks].sort((a, b) => a.symbol.localeCompare(b.symbol)).map((s) =>
+                    `<option value="${esc(s.symbol)}" ${s.symbol === sel.symbol ? "selected" : ""}>${esc(s.symbol)} — ${esc(s.name)}</option>`
+                  ).join("")}
+                </select>
+                ${tvLinkBtn(sel.symbol, "TV Chart")}
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold badge-info">${esc(sel.sector)}</span>
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold ${f.valuationTag === "Value" ? "badge-pos" : f.valuationTag === "Expensive" ? "badge-neg" : "badge-warn"}">Valuation: ${esc(f.valuationTag || "N/A")}</span>
+                ${f.analystRec ? `<span class="px-2 py-0.5 rounded-full text-xs badge-muted">Consensus: ${esc(f.analystRec.toUpperCase())}</span>` : ""}
+              </div>
+              <div class="flex items-center gap-3 text-xs tabular-nums">
+                <div><span class="text-[var(--muted-foreground)]">Market Cap:</span> <strong>${fmtCr(f.marketCapCr)}</strong></div>
+                <div><span class="text-[var(--muted-foreground)]">Fund Score:</span> <strong class="text-[var(--primary)]">${f.score ?? "—"}/100</strong></div>
+                <button type="button" data-action="calc" data-sym="${esc(sel.symbol)}" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">Risk Calc</button>
+              </div>
+            </div>
+
+            <!-- 4 FUNDAMENTAL PILLARS -->
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">
+                <div class="text-xs font-bold text-[var(--primary)]">1. Growth &amp; Scale</div>
+                ${kvRow("Revenue Growth (YoY)", fmtPct(f.revGrowth, 1), pctColor(f.revGrowth || 0))}
+                ${kvRow("Earnings Growth (YoY)", fmtPct(f.earnGrowth, 1), pctColor(f.earnGrowth || 0))}
+                ${kvRow("TTM Revenue", fmtCr(f.revenueCr))}
+                ${kvRow("Analyst Mean Target", f.targetMeanPrice ? `${fmtInr(f.targetMeanPrice)} (${fmtPct((f.targetMeanPrice - sel.price) / sel.price * 100, 1)})` : "—")}
+              </div>
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">
+                <div class="text-xs font-bold text-[var(--primary)]">2. Profitability &amp; Returns</div>
+                ${kvRow("Operating Margin", fmtPct(f.opMargin, 1, false))}
+                ${kvRow("Net Profit Margin", fmtPct(f.netMargin, 1, false))}
+                ${kvRow("Return on Equity (ROE)", fmtPct(f.roe, 1, false), (f.roe || 0) >= 15 ? "text-[var(--success)]" : "")}
+                ${kvRow("Return on Assets / ROCE", fmtPct(f.roa, 1, false), (f.roa || 0) >= 10 ? "text-[var(--success)]" : "")}
+              </div>
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">
+                <div class="text-xs font-bold text-[var(--primary)]">3. Debt &amp; Cash Flow</div>
+                ${kvRow("Debt / Equity", f.debtToEquity !== null && f.debtToEquity !== undefined ? `${fmtNum(f.debtToEquity, 2)}x` : "—", (f.debtToEquity || 0) > 1.2 ? "text-[var(--error)]" : "")}
+                ${kvRow("Total Debt / Cash", `${fmtCr(f.totalDebtCr)} / ${fmtCr(f.totalCashCr)}`)}
+                ${kvRow("Operating Cash Flow", fmtCr(f.ocfCr), pctColor(f.ocfCr || 0))}
+                ${kvRow("Free Cash Flow (FCF)", fmtCr(f.fcfCr), pctColor(f.fcfCr || 0))}
+              </div>
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3 space-y-2">
+                <div class="text-xs font-bold text-[var(--primary)]">4. Valuation Multiples</div>
+                ${kvRow("Trailing P/E", f.pe ? `${fmtNum(f.pe, 1)}x` : "—")}
+                ${kvRow("Forward P/E", f.fwdPe ? `${fmtNum(f.fwdPe, 1)}x` : "—")}
+                ${kvRow("Price / Book (P/B)", f.pb ? `${fmtNum(f.pb, 2)}x` : "—")}
+                ${kvRow("EV/EBITDA · Div Yield", `${f.evEbitda ? fmtNum(f.evEbitda, 1) + "x" : "—"} · ${f.divYield !== null && f.divYield !== undefined ? fmtNum(f.divYield, 2) + "%" : "—"}`)}
+              </div>
+            </div>
+
+            <!-- QUARTERLY RESULTS CHART + MAJOR BUSINESS RISKS -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <div class="text-xs font-bold">Latest Quarterly Results (Revenue &amp; Net Profit in ₹ Cr)</div>
+                  <div class="flex items-center gap-3 text-xs">
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:var(--chart-1)"></span>Revenue</span>
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:var(--chart-2)"></span>Net Profit</span>
+                  </div>
+                </div>
+                ${(f.quarters && f.quarters.length)
+                  ? `<canvas id="fundQuarterChart" height="175" class="w-full block"></canvas>`
+                  : `<div class="py-10 text-center text-xs text-[var(--muted-foreground)]">Quarterly breakdown unavailable from feed for ${esc(sel.symbol)}. TTM Revenue: ${fmtCr(f.revenueCr)} · Growth: ${fmtPct(f.revGrowth, 1)}.</div>`
+                }
+              </div>
+
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3 space-y-2.5">
+                <div class="text-xs font-bold text-[var(--error)]">Major Business Risks &amp; Structural Watchpoints</div>
+                <ul class="space-y-1.5 text-xs list-disc pl-4">
+                  ${(f.risks || []).map((r) => `<li>${esc(r)}</li>`).join("")}
+                </ul>
+                ${f.summary ? `<div class="pt-2 border-t border-[var(--card-border)] text-xs text-[var(--muted-foreground)] leading-relaxed"><strong>Business Profile:</strong> ${esc(f.summary)}${f.summary.length >= 355 ? "..." : ""}</div>` : ""}
+              </div>
+            </div>
+          </section>
+
+          <!-- SORTABLE FUNDAMENTAL COMPARISON TABLE -->
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div class="p-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-bold">NSE 200 Fundamental Comparison Table</h2>
+                <p class="text-xs text-[var(--muted-foreground)]">Sort by Growth, ROE, Debt, Free Cash Flow, or Valuation. Click any row to load its full fundamental report above.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="fundSearch" type="text" value="${esc(st.search)}" placeholder="Search company..."
+                  class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs outline-none w-40" />
+                <select id="fundSector" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  ${sectors.map((sec) => `<option value="${esc(sec)}" ${st.sector === sec ? "selected" : ""}>${sec === "ALL" ? "All Sectors" : esc(sec)}</option>`).join("")}
+                </select>
+                <select id="fundValTag" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+                  ${["ALL", "Value", "Fair", "Premium", "Expensive"].map((v) => `<option value="${v}" ${st.valTag === v ? "selected" : ""}>${v === "ALL" ? "Valuation: All" : v}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[460px]">
+              <table class="data-table w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    ${thSort("Stock", "symbol", "fundamental")}
+                    ${thSort("Mkt Cap", "marketCapCr", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("Rev Gr %", "revGrowth", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("Op Margin", "opMargin", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("ROE %", "roe", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("D/E", "debtToEquity", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("FCF (₹ Cr)", "fcfCr", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("P/E", "pe", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("P/B", "pb", "fundamental", "sortKey", "sortDir", "right")}
+                    ${thSort("Fund Score", "fScore", "fundamental")}
+                    <th class="px-3 py-2.5 text-right font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Chart</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--card-border)]">
+                  ${sorted.map((s) => {
+                    const sf = s.fundamentals || {};
+                    return `
+                    <tr class="row-hover cursor-pointer transition ${s.symbol === sel.symbol ? "bg-[var(--sidebar)]" : ""}" data-select-fund="${esc(s.symbol)}">
+                      <td class="px-3 py-2">
+                        <div class="font-bold">${esc(s.symbol)}</div>
+                        <div class="text-[var(--muted-foreground)] truncate max-w-[165px]">${esc(s.name)} · ${esc(s.sector)}</div>
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums">${fmtCr(sf.marketCapCr)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-semibold ${pctColor(sf.revGrowth || 0)}">${fmtPct(sf.revGrowth, 1)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">${fmtPct(sf.opMargin, 1, false)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-semibold ${(sf.roe || 0) >= 15 ? "text-[var(--success)]" : ""}">${fmtPct(sf.roe, 1, false)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">${sf.debtToEquity !== null && sf.debtToEquity !== undefined ? fmtNum(sf.debtToEquity, 2) + "x" : "—"}</td>
+                      <td class="px-3 py-2 text-right tabular-nums ${pctColor(sf.fcfCr || 0)}">${fmtCr(sf.fcfCr)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">${sf.pe ? fmtNum(sf.pe, 1) + "x" : "—"}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">${sf.pb ? fmtNum(sf.pb, 2) + "x" : "—"}</td>
+                      <td class="px-3 py-2">${scoreBar(sf.score || 50)}</td>
+                      <td class="px-3 py-2 text-right">
+                        <button type="button" data-action="tv-chart" data-sym="${esc(s.symbol)}" title="Open Interactive TradingView Chart (${esc(s.symbol)})"
+                          class="px-2 py-1 rounded border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-xs font-semibold transition cursor-pointer">TV Chart</button>
+                      </td>
+                    </tr>`;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        `;
+
+        document.getElementById("fundStockSelect").onchange = (e) => { state.selectedFundSymbol = e.target.value; renderFundamentalPage(container); };
+        document.getElementById("fundSearch").oninput = (e) => { st.search = e.target.value.trim().toLowerCase(); renderFundamentalPage(container); };
+        document.getElementById("fundSector").onchange = (e) => { st.sector = e.target.value; renderFundamentalPage(container); };
+        document.getElementById("fundValTag").onchange = (e) => { st.valTag = e.target.value; renderFundamentalPage(container); };
+        container.querySelectorAll("[data-select-fund]").forEach((tr) => {
+          tr.onclick = (e) => {
+            if (e.target.closest("a, button")) return;
+            state.selectedFundSymbol = tr.dataset.selectFund;
+            renderFundamentalPage(container);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          };
+        });
+
+        requestAnimationFrame(() => drawQuarterChart(f.quarters || []));
+      }
+
+      function drawQuarterChart(quarters) {
+        const canvas = document.getElementById("fundQuarterChart");
+        if (!canvas || !quarters.length) return;
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.max(300, canvas.parentElement.clientWidth - 4);
+        const height = 175;
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        canvas.style.width = width + "px";
+        canvas.style.height = height + "px";
+        const ctx = canvas.getContext("2d");
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+
+        const fg = getCssVar("--foreground");
+        const muted = getCssVar("--muted-foreground");
+        const border = getCssVar("--border");
+        const c1 = getCssVar("--chart-1");
+        const c2 = getCssVar("--chart-2");
+
+        const pad = { top: 20, right: 12, bottom: 28, left: 56 };
+        const plotW = width - pad.left - pad.right;
+        const plotH = height - pad.top - pad.bottom;
+
+        const vals = quarters.flatMap((q) => [q.revCr || 0, q.niCr || 0, 0]);
+        const maxV = Math.max(10, Math.max(...vals) * 1.15);
+        const minV = Math.min(0, Math.min(...vals) * 1.15);
+        const yOf = (v) => pad.top + plotH - ((v - minV) / (maxV - minV || 1)) * plotH;
+        const y0 = yOf(0);
+
+        ctx.strokeStyle = border;
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.fillStyle = muted;
+        ctx.textAlign = "right";
+        for (let i = 0; i <= 3; i++) {
+          const v = minV + ((maxV - minV) * i) / 3;
+          const y = yOf(v);
+          ctx.beginPath();
+          ctx.moveTo(pad.left, y);
+          ctx.lineTo(width - pad.right, y);
+          ctx.stroke();
+          ctx.fillText(Math.round(v).toLocaleString("en-IN"), pad.left - 6, y + 4);
+        }
+
+        const gw = plotW / quarters.length;
+        const bw = Math.min(28, gw * 0.34);
+        quarters.forEach((q, idx) => {
+          const cx = pad.left + idx * gw + gw / 2;
+          const r = q.revCr || 0;
+          const n = q.niCr || 0;
+          ctx.fillStyle = c1;
+          ctx.fillRect(cx - bw - 2, Math.min(yOf(r), y0), bw, Math.max(2, Math.abs(y0 - yOf(r))));
+          ctx.fillStyle = c2;
+          ctx.fillRect(cx + 2, Math.min(yOf(n), y0), bw, Math.max(2, Math.abs(y0 - yOf(n))));
+          ctx.fillStyle = fg;
+          ctx.textAlign = "center";
+          const qLbl = q.date.includes("-") ? q.date.slice(0, 7) : q.date.slice(0, 8);
+          ctx.fillText(qLbl, cx, height - 8);
+        });
+      }
+
+      // ================================================================
+      // PAGE 6: TRADE SETUP & RISK CALCULATOR
+      // ================================================================
+      function loadStockIntoRiskCalc(sym, template = "auto") {
+        const s = getStock(sym);
+        if (!s) return;
+        state.selectedRiskSymbol = s.symbol;
+        const r = state.risk;
+        r.mode = template;
+
+        if (template === "breakout") {
+          r.entryLow = Number((s.resistance1 * 1.001).toFixed(2));
+          r.entryHigh = Number((s.resistance1 * 1.012).toFixed(2));
+          r.stopLoss = Number(Math.max(s.resistance1 - 1.5 * s.atr, s.ema20 * 0.99).toFixed(2));
+        } else if (template === "pullback") {
+          r.entryLow = Number((s.ema20 * 0.995).toFixed(2));
+          r.entryHigh = Number((s.ema20 * 1.01).toFixed(2));
+          r.stopLoss = Number(Math.min(s.ema20 - 1.4 * s.atr, s.support1 * 0.995).toFixed(2));
+        } else if (template === "conservative") {
+          r.entryLow = Number((s.price * 0.995).toFixed(2));
+          r.entryHigh = Number((s.price * 1.005).toFixed(2));
+          r.stopLoss = Number((s.price - 2.0 * s.atr).toFixed(2));
+        } else {
+          r.entryLow = s.entryLow;
+          r.entryHigh = s.entryHigh;
+          r.stopLoss = s.stopLoss;
+        }
+        const entryMid = (r.entryLow + r.entryHigh) / 2;
+        if (r.stopLoss >= entryMid * 0.995) r.stopLoss = Number((entryMid * 0.96).toFixed(2));
+        const riskPs = Math.max(entryMid - r.stopLoss, 0.5);
+        r.t1 = Number((entryMid + riskPs * 1.5).toFixed(2));
+        r.t2 = Number((entryMid + riskPs * 2.5).toFixed(2));
+        r.t3 = Number((entryMid + riskPs * 4.0).toFixed(2));
+      }
+
+      function renderRiskPage(container) {
+        const s = getStock(state.selectedRiskSymbol) || state.data.stocks[0];
+        if (state.risk.entryLow <= 0) loadStockIntoRiskCalc(s.symbol, "auto");
+        const r = state.risk;
+
+        const entryMid = (Number(r.entryLow) + Number(r.entryHigh)) / 2;
+        const sl = Number(r.stopLoss);
+        const riskPerShare = Math.max(entryMid - sl, 0.01);
+        const riskPctFromEntry = (riskPerShare / entryMid) * 100;
+        const maxRiskInr = (Number(r.capital) * Number(r.riskPct)) / 100;
+        const rawQty = Math.floor(maxRiskInr / riskPerShare);
+        const maxAllocInr = (Number(r.capital) * Number(r.maxAllocPct)) / 100;
+        const capQty = Math.floor(maxAllocInr / entryMid);
+        const qty = Math.max(0, Math.min(rawQty, capQty));
+        const cappedByAlloc = rawQty > capQty;
+        const capitalDeployed = qty * entryMid;
+        const allocUsedPct = r.capital > 0 ? (capitalDeployed / r.capital) * 100 : 0;
+        const actualRiskInr = qty * riskPerShare;
+
+        const rr1 = (Number(r.t1) - entryMid) / riskPerShare;
+        const rr2 = (Number(r.t2) - entryMid) / riskPerShare;
+        const rr3 = (Number(r.t3) - entryMid) / riskPerShare;
+
+        // Approx Indian equity delivery charges (~0.24% round-trip STT + exchange + GST + stamp)
+        const estCharges = (target) => (entryMid + target) * qty * (r.segment === "delivery" ? 0.0012 : 0.00045);
+
+        const checks = [
+          { ok: rr2 >= 2.0, label: `Primary Risk-to-Reward (T2) = 1:${rr2.toFixed(2)} (Target ≥ 1:2.0)` },
+          { ok: s.turnoverCr >= 25, label: `Liquidity Check: ${fmtCr(s.turnoverCr)} avg daily turnover (≥ ₹25 Cr)` },
+          { ok: s.supertrendDir === "Bullish" && s.techSignal.includes("Bullish"), label: `Trend Alignment: ${s.techSignal} · Supertrend ${s.supertrendDir}` },
+          { ok: s.fbRiskLevel !== "High", label: `False-Breakout Risk: ${s.fbRiskLevel} (${s.fbRiskScore}/100)` },
+          { ok: riskPctFromEntry <= 7.5 && riskPctFromEntry >= 0.8, label: `Stop-Loss Width: ${riskPctFromEntry.toFixed(2)}% from entry (Ideal 1.5% – 7.5%)` },
+          { ok: qty > 0 && Number(r.riskPct) <= 2.0, label: `Risk Discipline: ${r.riskPct}% capital risk (₹${fmtInt(actualRiskInr)})` },
+        ];
+        const passCount = checks.filter((c) => c.ok).length;
+        const verdict = passCount >= 5 && rr2 >= 2.0 ? "GO — ACTIONABLE SETUP" : passCount >= 3 && rr2 >= 1.5 ? "CAUTION — REDUCE SIZE" : "NO-TRADE — STAND ASIDE";
+        const verdictCls = verdict.startsWith("GO") ? "badge-pos" : verdict.startsWith("CAUTION") ? "badge-warn" : "badge-neg";
+
+        const shortlistedStocks = [...state.shortlist].map((sym) => getStock(sym)).filter(Boolean);
+
+        container.innerHTML = `
+          <!-- SHORTLIST QUICK-LOAD BAR -->
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <span class="font-semibold text-[var(--muted-foreground)] mr-1">Shortlisted Stocks (★):</span>
+              ${shortlistedStocks.length ? shortlistedStocks.map((stItem) => `
+                <button type="button" data-risk-pick="${esc(stItem.symbol)}"
+                  class="px-2.5 py-1 rounded-lg border cursor-pointer transition ${stItem.symbol === s.symbol ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold" : "bg-[var(--sidebar)] border-[var(--border)] hover:border-[var(--primary)]"}">
+                  ${esc(stItem.symbol)} <span class="opacity-80">${fmtInr(stItem.price, 0)}</span>
+                </button>
+              `).join("") : `<span class="text-[var(--muted-foreground)]">Star stocks from Scanner/Breakout tabs to pin them here.</span>`}
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="riskStockSelect" class="bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs font-bold">
+                ${[...state.data.stocks].sort((a, b) => a.symbol.localeCompare(b.symbol)).map((item) =>
+                  `<option value="${esc(item.symbol)}" ${item.symbol === s.symbol ? "selected" : ""}>${esc(item.symbol)} — ${esc(item.name)} (${fmtInr(item.price)})</option>`
+                ).join("")}
+              </select>
+              ${tvLinkBtn(s.symbol, "TV Chart")}
+            </div>
+          </section>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <!-- LEFT: CAPITAL & TRADE SETUP INPUTS -->
+            <section class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+              <div class="flex items-center justify-between border-b border-[var(--card-border)] pb-2.5">
+                <div>
+                  <h2 class="text-sm font-bold">${esc(s.symbol)} — Setup &amp; Risk Parameters</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">LTP ${fmtInr(s.price)} · ATR(14) ${fmtInr(s.atr)} (${s.atrPct}%) · S1 ${fmtInr(s.support1)} · R1 ${fmtInr(s.resistance1)}</p>
+                </div>
+                ${signalBadge(s.techSignal)}
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="text-xs font-semibold text-[var(--muted-foreground)]">Setup Template</div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
+                  ${[
+                    ["auto", "Auto Best"],
+                    ["breakout", "Breakout"],
+                    ["pullback", "20 EMA Pullback"],
+                    ["conservative", "2x ATR Stop"],
+                  ].map(([m, lbl]) => `
+                    <button type="button" data-risk-tpl="${m}" class="py-1.5 px-2 rounded-lg border cursor-pointer transition ${r.mode === m ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold" : "bg-[var(--sidebar)] border-[var(--border)]"}">${lbl}</button>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-3 text-xs">
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)] font-medium">Trading Capital (₹)</span>
+                  <input id="inCapital" type="number" step="10000" min="10000" value="${r.capital}"
+                    class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 font-semibold tabular-nums" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)] font-medium">Risk Per Trade (%) — <strong class="text-[var(--primary)]">${r.riskPct}%</strong></span>
+                  <input id="inRiskPct" type="range" min="0.25" max="5" step="0.25" value="${r.riskPct}" class="w-full accent-[var(--primary)] mt-1.5" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)] font-medium">Max Position Cap (% Equity)</span>
+                  <input id="inMaxAlloc" type="number" min="5" max="100" step="5" value="${r.maxAllocPct}"
+                    class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 font-semibold tabular-nums" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)] font-medium">Order Segment</span>
+                  <select id="inSegment" class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5">
+                    <option value="delivery" ${r.segment === "delivery" ? "selected" : ""}>CNC Delivery (~0.12%/side)</option>
+                    <option value="intraday" ${r.segment === "intraday" ? "selected" : ""}>MIS Intraday (~0.045%/side)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="border-t border-[var(--card-border)] pt-3 grid grid-cols-2 gap-3 text-xs">
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)]">Entry Zone Low (₹)</span>
+                  <input id="inEntryLow" type="number" step="0.5" value="${r.entryLow}" class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 tabular-nums font-semibold" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)]">Entry Zone High (₹)</span>
+                  <input id="inEntryHigh" type="number" step="0.5" value="${r.entryHigh}" class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 tabular-nums font-semibold" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--error)] font-semibold">Stop-Loss (₹)</span>
+                  <input id="inSL" type="number" step="0.5" value="${r.stopLoss}" class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 tabular-nums font-bold text-[var(--error)]" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--success)] font-semibold">Target 1 — Conservative (₹)</span>
+                  <input id="inT1" type="number" step="0.5" value="${r.t1}" class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 tabular-nums font-semibold text-[var(--success)]" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--success)] font-semibold">Target 2 — Primary (₹)</span>
+                  <input id="inT2" type="number" step="0.5" value="${r.t2}" class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 tabular-nums font-bold text-[var(--success)]" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--success)] font-semibold">Target 3 — Runner (₹)</span>
+                  <input id="inT3" type="number" step="0.5" value="${r.t3}" class="w-full bg-[var(--sidebar)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 tabular-nums font-semibold text-[var(--success)]" />
+                </label>
+              </div>
+            </section>
+
+            <!-- RIGHT: POSITION SIZING, PAYOFF LADDER & CHECKLIST -->
+            <section class="lg:col-span-7 space-y-3">
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                ${kpiCard("Position Size", `${fmtInt(qty)} Shares`, cappedByAlloc ? `Capped by ${r.maxAllocPct}% equity limit` : "Sized to exact risk budget", "var(--primary)")}
+                ${kpiCard("Capital Required", fmtInr(capitalDeployed, 0), `${allocUsedPct.toFixed(1)}% of ₹${fmtInt(r.capital)}`)}
+                ${kpiCard("Max Risk at SL", fmtInr(actualRiskInr, 0), `${(actualRiskInr / (r.capital || 1) * 100).toFixed(2)}% capital · -${riskPctFromEntry.toFixed(2)}% move`, "var(--error)")}
+                ${kpiCard("Primary R:R (T2)", `1 : ${rr2.toFixed(2)}`, rr2 >= 2 ? "Favorable asymmetry" : rr2 >= 1.5 ? "Borderline" : "Unfavorable (<1.5)", rr2 >= 2 ? "var(--success)" : rr2 >= 1.5 ? "var(--warning)" : "var(--error)")}
+              </div>
+
+              <!-- PAYOFF LADDER -->
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold">Entry Zone, Stop-Loss &amp; Target Payoff Ladder</h3>
+                  <span class="px-2.5 py-1 rounded-full text-xs font-bold ${verdictCls}">${verdict}</span>
+                </div>
+
+                <div class="overflow-x-auto">
+                  <table class="w-full text-xs border-collapse tabular-nums">
+                    <thead>
+                      <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+                        <th class="py-2 text-left">Level</th>
+                        <th class="py-2 text-right">Price (₹)</th>
+                        <th class="py-2 text-right">% Move</th>
+                        <th class="py-2 text-right">R-Multiple</th>
+                        <th class="py-2 text-right">Gross P&amp;L</th>
+                        <th class="py-2 text-right">Est. Charges</th>
+                        <th class="py-2 text-right">Net P&amp;L</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[var(--card-border)]">
+                      ${[
+                        { lbl: "Stop-Loss (Exit)", px: sl, rMult: -1, cls: "text-[var(--error)] font-bold" },
+                        { lbl: "Entry Zone (Mid)", px: entryMid, rMult: 0, cls: "text-[var(--foreground)] font-semibold" },
+                        { lbl: "Target 1 (Book 33%)", px: Number(r.t1), rMult: rr1, cls: "text-[var(--success)] font-semibold" },
+                        { lbl: "Target 2 (Primary)", px: Number(r.t2), rMult: rr2, cls: "text-[var(--success)] font-bold" },
+                        { lbl: "Target 3 (Trail)", px: Number(r.t3), rMult: rr3, cls: "text-[var(--success)] font-semibold" },
+                      ].map((row) => {
+                        const pct = ((row.px - entryMid) / entryMid) * 100;
+                        const gross = (row.px - entryMid) * qty;
+                        const chg = row.rMult === 0 ? 0 : estCharges(row.px);
+                        const net = gross - chg;
+                        return `<tr>
+                          <td class="py-2 ${row.cls}">${row.lbl}</td>
+                          <td class="py-2 text-right font-semibold">${fmtInr(row.px)}</td>
+                          <td class="py-2 text-right ${row.cls}">${row.rMult === 0 ? `${fmtInr(r.entryLow)}–${fmtInr(r.entryHigh)}` : fmtPct(pct, 2)}</td>
+                          <td class="py-2 text-right">${row.rMult === 0 ? "0.0R" : (row.rMult > 0 ? "+" : "") + row.rMult.toFixed(2) + "R"}</td>
+                          <td class="py-2 text-right ${pctColor(gross)}">${row.rMult === 0 ? "—" : fmtInr(gross, 0)}</td>
+                          <td class="py-2 text-right text-[var(--muted-foreground)]">${row.rMult === 0 ? "—" : fmtInr(chg, 0)}</td>
+                          <td class="py-2 text-right font-bold ${pctColor(net)}">${row.rMult === 0 ? "—" : fmtInr(net, 0)}</td>
+                        </tr>`;
+                      }).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- PRE-TRADE CHECKLIST -->
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-bold">Pre-Trade Risk &amp; Quality Checklist (${passCount}/${checks.length} Passed)</h3>
+                  <div class="flex items-center gap-3">
+                    <button type="button" data-action="tv-chart" data-sym="${esc(s.symbol)}" class="text-xs text-[var(--primary)] hover:underline font-semibold cursor-pointer">📈 TradingView Chart</button>
+                    <button type="button" data-action="chart" data-sym="${esc(s.symbol)}" class="text-xs text-[var(--primary)] hover:underline cursor-pointer">In-App Chart →</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  ${checks.map((c) => `
+                    <div class="flex items-start gap-2 bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg px-3 py-2">
+                      <span class="font-bold ${c.ok ? "text-[var(--success)]" : "text-[var(--error)]"}">${c.ok ? "✓" : "✗"}</span>
+                      <span>${esc(c.label)}</span>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+
+        document.getElementById("riskStockSelect").onchange = (e) => { loadStockIntoRiskCalc(e.target.value, "auto"); renderRiskPage(container); };
+        container.querySelectorAll("[data-risk-pick]").forEach((b) => {
+          b.onclick = () => { loadStockIntoRiskCalc(b.dataset.riskPick, "auto"); renderRiskPage(container); };
+        });
+        container.querySelectorAll("[data-risk-tpl]").forEach((b) => {
+          b.onclick = () => { loadStockIntoRiskCalc(s.symbol, b.dataset.riskTpl); renderRiskPage(container); };
+        });
+
+        const bindNum = (id, key, saveCfg = false) => {
+          const el = document.getElementById(id);
+          const handler = (e) => {
+            const val = Number(e.target.value);
+            if (Number.isNaN(val)) return;
+            r[key] = val;
+            if (saveCfg) saveRiskCfg();
+            const selStart = e.target.selectionStart;
+            renderRiskPage(container);
+            const nextEl = document.getElementById(id);
+            if (nextEl) {
+              nextEl.focus();
+              try { if (selStart !== null) nextEl.setSelectionRange(selStart, selStart); } catch (_) {}
+            }
+          };
+          el.oninput = handler;
+          el.onchange = handler;
+        };
+        bindNum("inCapital", "capital", true);
+        document.getElementById("inRiskPct").oninput = (e) => { r.riskPct = Number(e.target.value); saveRiskCfg(); renderRiskPage(container); };
+        bindNum("inMaxAlloc", "maxAllocPct", true);
+        document.getElementById("inSegment").onchange = (e) => { r.segment = e.target.value; renderRiskPage(container); };
+        bindNum("inEntryLow", "entryLow");
+        bindNum("inEntryHigh", "entryHigh");
+        bindNum("inSL", "stopLoss");
+        bindNum("inT1", "t1");
+        bindNum("inT2", "t2");
+        bindNum("inT3", "t3");
+      }
+
+      // ================================================================
+      // PAGE 7: COMPLETE TRADING RESEARCH REPORT
+      // ================================================================
+      function renderReportPage(container) {
+        const d = state.data;
+        const st = state.report;
+        const stocks = d.stocks;
+        const b = d.breadth;
+        const n = d.nifty50;
+
+        const tiers = {
+          Strong: stocks.filter((s) => s.reportTier === "Strong"),
+          Improving: stocks.filter((s) => s.reportTier === "Improving"),
+          Weakening: stocks.filter((s) => s.reportTier === "Weakening"),
+          Laggard: stocks.filter((s) => s.reportTier === "Laggard"),
+        };
+
+        const sortedSectors = sortRows(d.sectors, st.sectorSortKey, st.sectorSortDir);
+        const activeTierRows = sortRows(tiers[st.tierTab] || [], st.setupSortKey, st.setupSortDir);
+        const noTradeList = sortRows(
+          stocks.filter((s) => s.noTradeReasons && s.noTradeReasons.length >= 2),
+          st.noTradeSortKey,
+          st.noTradeSortDir
+        );
+
+        // Dynamic Market-Level No-Trade Triggers
+        const marketWarnings = [];
+        if (n.price < n.ema20) marketWarnings.push(`Nifty 50 (${fmtNum(n.price, 0)}) is trading below its 20 EMA (${fmtNum(n.ema20, 0)}), signaling short-term distribution pressure.`);
+        if (b.pctAbove50 < 50) marketWarnings.push(`Weak intermediate breadth: only ${b.pctAbove50}% of NSE 200 stocks are above their 50 EMA (<50% threshold lowers breakout follow-through).`);
+        if (b.declines > b.advances) marketWarnings.push(`Negative session breadth (${b.advances} Advances vs ${b.declines} Declines) warns against chasing intraday breakouts.`);
+        if (!marketWarnings.length) marketWarnings.push(`Broad market regime is constructive (${b.pctAbove50}% above 50 EMA), so No-Trade discipline focuses on rejecting individual overextended, low-volume, or poor-R:R setups.`);
+
+        container.innerHTML = `
+          <!-- EXECUTIVE HEADER -->
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--card-border)] pb-3">
+              <div>
+                <div class="text-xs text-[var(--muted-foreground)] font-medium">COMPLETE TRADING RESEARCH REPORT · ${esc(d.meta.fetchedAt)}</div>
+                <h2 class="text-lg font-bold tracking-tight">NSE 200 Market Regime, Sector Rotation, Ranked Setups &amp; No-Trade Discipline</h2>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${esc(b.regimeNote)}</p>
+              </div>
+              <div class="flex items-center gap-2 no-print">
+                <button id="btnExportMd" type="button" class="px-3 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] text-xs font-medium cursor-pointer">Export Markdown</button>
+                <button type="button" onclick="window.print()" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer">Print / PDF</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+              ${kpiCard("Market Regime", b.regime, `Nifty 50: ${fmtNum(n.price, 2)} (${fmtPct(n.chg1d)})`, b.regime.includes("Risk-On") ? "var(--success)" : b.regime.includes("Defensive") ? "var(--error)" : "var(--warning)")}
+              ${kpiCard("Nifty Trend & RSI", `${n.trend} · RSI ${n.rsi}`, `EMA20 ${fmtNum(n.ema20, 0)} · EMA50 ${fmtNum(n.ema50, 0)}`)}
+              ${kpiCard("Market Breadth", `${b.pctAbove50}% > 50 EMA`, `>20 EMA: ${b.pctAbove20}% · >200 EMA: ${b.pctAbove200}%`)}
+              ${kpiCard("Advance / Decline", `${b.advances} / ${b.declines}`, `${b.bullishCount} Bullish · ${b.bearishCount} Bearish Signals`)}
+              ${kpiCard("Actionable Strong Setups", `${tiers.Strong.length} Strong`, `${tiers.Improving.length} Improving · ${noTradeList.length} No-Trade Flagged`, "var(--primary)")}
+            </div>
+          </section>
+
+          <!-- SECTION 1: SECTOR TRENDS & ROTATION QUADRANT -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-3">
+            <section class="xl:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-2">
+              <div>
+                <h3 class="text-sm font-bold">Sector Rotation Map (RS vs Nifty 50)</h3>
+                <p class="text-xs text-[var(--muted-foreground)]">X-Axis: 3M Relative Strength · Y-Axis: 1M Relative Strength</p>
+              </div>
+              <canvas id="sectorRrgChart" height="295" class="w-full block"></canvas>
+            </section>
+
+            <section class="xl:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+              <div class="p-3.5 border-b border-[var(--card-border)]">
+                <h3 class="text-sm font-bold">Sectoral Trends &amp; Top Sectoral Stocks</h3>
+                <p class="text-xs text-[var(--muted-foreground)]">Click any column to sort sectors. Click a sectoral stock pill to open its technical chart.</p>
+              </div>
+              <div class="overflow-x-auto max-h-[340px]">
+                <table class="data-table w-full border-collapse text-xs">
+                  <thead>
+                    <tr>
+                      ${thSort("Sector Index", "name", "report", "sectorSortKey", "sectorSortDir")}
+                      ${thSort("Quadrant", "quadrant", "report", "sectorSortKey", "sectorSortDir")}
+                      ${thSort("1D %", "chg1d", "report", "sectorSortKey", "sectorSortDir", "right")}
+                      ${thSort("1M %", "ret1m", "report", "sectorSortKey", "sectorSortDir", "right")}
+                      ${thSort("RS 1M", "rs1m", "report", "sectorSortKey", "sectorSortDir", "right")}
+                      ${thSort("RS 3M", "rs3m", "report", "sectorSortKey", "sectorSortDir", "right")}
+                      <th class="px-3 py-2.5 text-left font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Top Sectoral Stocks</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[var(--card-border)]">
+                    ${sortedSectors.map((sec) => {
+                      const topSecStocks = stocks
+                        .filter((s) => s.sector === sec.name)
+                        .sort((a, b) => b.momentumScore - a.momentumScore)
+                        .slice(0, 3);
+                      return `<tr class="row-hover">
+                        <td class="px-3 py-2">
+                          <div class="font-bold">${esc(sec.name)}</div>
+                          <div class="text-[var(--muted-foreground)] tabular-nums">${fmtNum(sec.price, 1)} · RSI ${sec.rsi}</div>
+                        </td>
+                        <td class="px-3 py-2">${quadrantBadge(sec.quadrant)}</td>
+                        <td class="px-3 py-2 text-right tabular-nums font-medium ${pctColor(sec.chg1d)}">${fmtPct(sec.chg1d, 2)}</td>
+                        <td class="px-3 py-2 text-right tabular-nums font-medium ${pctColor(sec.ret1m)}">${fmtPct(sec.ret1m, 1)}</td>
+                        <td class="px-3 py-2 text-right tabular-nums font-bold ${pctColor(sec.rs1m)}">${fmtPct(sec.rs1m, 1)}</td>
+                        <td class="px-3 py-2 text-right tabular-nums font-semibold ${pctColor(sec.rs3m)}">${fmtPct(sec.rs3m, 1)}</td>
+                        <td class="px-3 py-2 whitespace-normal">
+                          <div class="flex flex-wrap gap-1">
+                            ${topSecStocks.map((ts) => `
+                              <span class="inline-flex items-center rounded border border-[var(--border)] bg-[var(--sidebar)] text-xs overflow-hidden">
+                                <button type="button" data-action="chart" data-sym="${esc(ts.symbol)}" class="px-2 py-0.5 hover:text-[var(--primary)] cursor-pointer">
+                                  <strong>${esc(ts.symbol)}</strong> <span class="${pctColor(ts.ret1m)}">${fmtPct(ts.ret1m, 0)}</span>
+                                </button>
+                                <button type="button" data-action="tv-chart" data-sym="${esc(ts.symbol)}" title="Open Interactive TradingView Chart (${esc(ts.symbol)})"
+                                  class="px-1.5 py-0.5 border-l border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--primary)] cursor-pointer">📈</button>
+                              </span>
+                            `).join("")}
+                          </div>
+                        </td>
+                      </tr>`;
+                    }).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- SECTION 2: RANKED POTENTIAL SETUPS (STRONG / IMPROVING / WEAKENING / LAGGARDS) -->
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div class="p-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold">Ranked Trading Setups — Strong, Improving, Weakening &amp; Laggards</h3>
+                <p class="text-xs text-[var(--muted-foreground)]">Dynamic multi-factor classification combining Relative Strength, Supertrend, EMA alignment, Volume &amp; False-Breakout Risk.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                ${["Strong", "Improving", "Weakening", "Laggard"].map((t) => `
+                  <button type="button" data-rep-tier="${t}"
+                    class="px-3 py-1.5 rounded-lg cursor-pointer font-semibold transition ${st.tierTab === t ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "bg-[var(--sidebar)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"}">
+                    ${t} (${tiers[t].length})
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-[420px]">
+              <table class="data-table w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    ${thSort("Stock", "symbol", "report", "setupSortKey", "setupSortDir")}
+                    ${thSort("Tier", "reportTier", "report", "setupSortKey", "setupSortDir")}
+                    ${thSort("Setup Type", "setupType", "report", "setupSortKey", "setupSortDir")}
+                    ${thSort("LTP", "price", "report", "setupSortKey", "setupSortDir", "right")}
+                    ${thSort("Entry Zone", "entryLow", "report", "setupSortKey", "setupSortDir", "right")}
+                    ${thSort("Stop-Loss", "stopLoss", "report", "setupSortKey", "setupSortDir", "right")}
+                    ${thSort("Target 2", "target2", "report", "setupSortKey", "setupSortDir", "right")}
+                    ${thSort("RS Nifty", "rsNifty", "report", "setupSortKey", "setupSortDir", "right")}
+                    ${thSort("Mom Score", "momentumScore", "report", "setupSortKey", "setupSortDir")}
+                    <th class="px-3 py-2.5 text-right font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--card-border)]">
+                  ${activeTierRows.length ? activeTierRows.map((s) => `
+                    <tr class="row-hover">
+                      <td class="px-3 py-2">
+                        <div class="font-bold cursor-pointer hover:text-[var(--primary)]" data-action="chart" data-sym="${esc(s.symbol)}">${esc(s.symbol)}</div>
+                        <div class="text-[var(--muted-foreground)]">${esc(s.sector)}</div>
+                      </td>
+                      <td class="px-3 py-2">${tierBadge(s.reportTier)}</td>
+                      <td class="px-3 py-2">${esc(s.setupType)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-semibold">${fmtInr(s.price)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">${fmtInr(s.entryLow, 0)}–${fmtInr(s.entryHigh, 0)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums text-[var(--error)] font-medium">${fmtInr(s.stopLoss)} (-${s.slPct}%)</td>
+                      <td class="px-3 py-2 text-right tabular-nums text-[var(--success)] font-semibold">${fmtInr(s.target2)} (1:${s.rrRatio})</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-bold ${pctColor(s.rsNifty)}">${fmtPct(s.rsNifty, 1)}</td>
+                      <td class="px-3 py-2">${scoreBar(s.momentumScore)}</td>
+                      <td class="px-3 py-2 text-right">${actionButtons(s.symbol)}</td>
+                    </tr>
+                  `).join("") : `<tr><td colspan="10" class="px-4 py-8 text-center text-[var(--muted-foreground)]">No stocks currently classified in the ${esc(st.tierTab)} tier.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- SECTION 3: EXPLICIT NO-TRADE DECISION FRAMEWORK & FLAGGED STOCKS -->
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-[var(--card-border)] space-y-3">
+              <div>
+                <h3 class="text-sm font-bold text-[var(--error)]">Why a "No-Trade Decision" — Capital Preservation &amp; Risk Filter</h3>
+                <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+                  Staying in cash is an active position. A disciplined No-Trade decision prevents drawdowns during low-probability regimes, false breakouts, and asymmetric risk profiles.
+                </p>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3 space-y-1.5">
+                  <div class="font-bold text-[var(--warning)]">Active Market-Level Triggers Today</div>
+                  <ul class="list-disc pl-4 space-y-1 text-[var(--muted-foreground)]">
+                    ${marketWarnings.map((w) => `<li>${esc(w)}</li>`).join("")}
+                  </ul>
+                </div>
+                <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-3 space-y-1.5">
+                  <div class="font-bold text-[var(--foreground)]">5 Core Rules Triggering Automatic "NO-TRADE"</div>
+                  <ul class="list-disc pl-4 space-y-1 text-[var(--muted-foreground)]">
+                    <li><strong>Counter-Trend / Bearish Supertrend:</strong> Buying below 20/50 EMA or Bearish Supertrend fights institutional supply.</li>
+                    <li><strong>False-Breakout Trap:</strong> Breakouts with RVOL &lt; 1.2x or &gt;35% upper wick rejection fail at high rates.</li>
+                    <li><strong>Mean-Reversion Stretch:</strong> Chasing entries &gt;8.5% above 20 EMA or RSI &gt; 76 destroys Risk-to-Reward.</li>
+                    <li><strong>Wide Structural Stop (&gt;8.5%):</strong> Forces tiny position size or excessive drawdown on normal noise.</li>
+                    <li><strong>Negative Relative Strength:</strong> Lagging Nifty 50 by &gt;5% creates opportunity cost even if the market bounces.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto max-h-[380px]">
+              <table class="data-table w-full border-collapse text-xs">
+                <thead>
+                  <tr>
+                    ${thSort("Avoid / No-Trade Stock", "symbol", "report", "noTradeSortKey", "noTradeSortDir")}
+                    ${thSort("LTP", "price", "report", "noTradeSortKey", "noTradeSortDir", "right")}
+                    ${thSort("Signal", "techSignal", "report", "noTradeSortKey", "noTradeSortDir")}
+                    ${thSort("RS Nifty", "rsNifty", "report", "noTradeSortKey", "noTradeSortDir", "right")}
+                    ${thSort("Trap Risk", "fbRiskScore", "report", "noTradeSortKey", "noTradeSortDir")}
+                    <th class="px-3 py-2.5 text-left font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Specific Reasons for NO-TRADE Decision</th>
+                    <th class="px-3 py-2.5 text-right font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Chart</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--card-border)]">
+                  ${noTradeList.map((s) => `
+                    <tr class="row-hover">
+                      <td class="px-3 py-2">
+                        <div class="font-bold cursor-pointer hover:text-[var(--primary)]" data-action="chart" data-sym="${esc(s.symbol)}">${esc(s.symbol)}</div>
+                        <div class="text-[var(--muted-foreground)]">${esc(s.sector)}</div>
+                      </td>
+                      <td class="px-3 py-2 text-right tabular-nums">${fmtInr(s.price)}</td>
+                      <td class="px-3 py-2">${signalBadge(s.techSignal)}</td>
+                      <td class="px-3 py-2 text-right tabular-nums font-semibold ${pctColor(s.rsNifty)}">${fmtPct(s.rsNifty, 1)}</td>
+                      <td class="px-3 py-2">${riskBadge(s.fbRiskLevel, s.fbRiskScore)}</td>
+                      <td class="px-3 py-2 whitespace-normal">
+                        <div class="flex flex-wrap gap-1">
+                          ${s.noTradeReasons.map((rsn) => `<span class="px-2 py-0.5 rounded text-xs badge-neg">${esc(rsn)}</span>`).join("")}
+                        </div>
+                      </td>
+                      <td class="px-3 py-2 text-right">
+                        <button type="button" data-action="tv-chart" data-sym="${esc(s.symbol)}" title="Open Interactive TradingView Chart (${esc(s.symbol)})"
+                          class="px-2 py-1 rounded border border-[var(--border)] hover:border-[var(--primary)] hover:text-[var(--primary)] text-xs font-semibold transition cursor-pointer">TV Chart</button>
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        `;
+
+        container.querySelectorAll("[data-rep-tier]").forEach((btn) => {
+          btn.onclick = () => { st.tierTab = btn.dataset.repTier; renderReportPage(container); };
+        });
+
+        document.getElementById("btnExportMd").onclick = () => exportMarkdownReport(tiers, noTradeList);
+        requestAnimationFrame(drawSectorRrgChart);
+      }
+
+      function drawSectorRrgChart() {
+        const canvas = document.getElementById("sectorRrgChart");
+        if (!canvas || !state.data) return;
+        const sectors = state.data.sectors;
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.max(320, canvas.parentElement.clientWidth - 4);
+        const height = 295;
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        canvas.style.width = width + "px";
+        canvas.style.height = height + "px";
+        const ctx = canvas.getContext("2d");
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+
+        const fg = getCssVar("--foreground");
+        const muted = getCssVar("--muted-foreground");
+        const border = getCssVar("--border");
+        const colPos = getCssVar("--success");
+        const colInfo = getCssVar("--primary");
+        const colWarn = getCssVar("--warning");
+        const colNeg = getCssVar("--error");
+
+        const pad = { top: 22, right: 20, bottom: 30, left: 42 };
+        const plotW = width - pad.left - pad.right;
+        const plotH = height - pad.top - pad.bottom;
+
+        const maxX = Math.max(8, Math.ceil(Math.max(...sectors.map((s) => Math.abs(s.rs3m || 0))) * 1.2));
+        const maxY = Math.max(6, Math.ceil(Math.max(...sectors.map((s) => Math.abs(s.rs1m || 0))) * 1.2));
+        const xOf = (v) => pad.left + ((v + maxX) / (2 * maxX)) * plotW;
+        const yOf = (v) => pad.top + plotH - ((v + maxY) / (2 * maxY)) * plotH;
+        const x0 = xOf(0), y0 = yOf(0);
+
+        // Quadrant tints
+        const tint = (x, y, w, h, col) => {
+          ctx.save();
+          ctx.fillStyle = col;
+          ctx.globalAlpha = 0.06;
+          ctx.fillRect(x, y, w, h);
+          ctx.restore();
+        };
+        tint(x0, pad.top, width - pad.right - x0, y0 - pad.top, colPos); // Leading
+        tint(pad.left, pad.top, x0 - pad.left, y0 - pad.top, colInfo);   // Improving
+        tint(x0, y0, width - pad.right - x0, height - pad.bottom - y0, colWarn); // Weakening
+        tint(pad.left, y0, x0 - pad.left, height - pad.bottom - y0, colNeg);     // Lagging
+
+        // Axes
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(pad.left, pad.top, plotW, plotH);
+        ctx.beginPath();
+        ctx.moveTo(x0, pad.top); ctx.lineTo(x0, height - pad.bottom);
+        ctx.moveTo(pad.left, y0); ctx.lineTo(width - pad.right, y0);
+        ctx.stroke();
+
+        // Quadrant Labels
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.fillStyle = colPos; ctx.textAlign = "right"; ctx.fillText("LEADING", width - pad.right - 6, pad.top + 14);
+        ctx.fillStyle = colInfo; ctx.textAlign = "left"; ctx.fillText("IMPROVING", pad.left + 6, pad.top + 14);
+        ctx.fillStyle = colWarn; ctx.textAlign = "right"; ctx.fillText("WEAKENING", width - pad.right - 6, height - pad.bottom - 6);
+        ctx.fillStyle = colNeg; ctx.textAlign = "left"; ctx.fillText("LAGGING", pad.left + 6, height - pad.bottom - 6);
+
+        // Axis titles
+        ctx.fillStyle = muted;
+        ctx.textAlign = "center";
+        ctx.fillText("3M RS vs Nifty 50 (%)", pad.left + plotW / 2, height - 6);
+
+        // Points with simple label collision avoidance
+        const placedLabels = [];
+        const pts = sectors.map((s) => ({
+          s,
+          x: xOf(s.rs3m || 0),
+          y: yOf(s.rs1m || 0),
+        })).sort((a, b) => a.y - b.y);
+
+        pts.forEach(({ s, x, y }) => {
+          const col = s.quadrant === "Leading" ? colPos : s.quadrant === "Improving" ? colInfo : s.quadrant === "Weakening" ? colWarn : colNeg;
+          ctx.beginPath();
+          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
+
+          const rightAlign = x > width - 105;
+          const lx = x + (rightAlign ? -8 : 8);
+          let ly = y + 4;
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const conflict = placedLabels.some((p) => Math.abs(p.x - lx) < 76 && Math.abs(p.y - ly) < 14);
+            if (!conflict) break;
+            ly += (attempt % 2 === 0 ? -13 : 13) * Math.ceil((attempt + 1) / 2);
+            ly = Math.max(pad.top + 14, Math.min(height - pad.bottom - 4, ly));
+          }
+          placedLabels.push({ x: lx, y: ly });
+          ctx.fillStyle = fg;
+          ctx.font = "12px system-ui, sans-serif";
+          ctx.textAlign = rightAlign ? "right" : "left";
+          ctx.fillText(s.name, lx, ly);
+        });
+      }
+
+      function exportMarkdownReport(tiers, noTradeList) {
+        const d = state.data;
+        const lines = [
+          `# NSE 200 Complete Trading Research Report`,
+          `**Generated:** ${d.meta.fetchedAt} | **Last Session:** ${d.meta.lastTradingDate}`,
+          `**Nifty 50:** ${d.nifty50.price} (${fmtPct(d.nifty50.chg1d)}) | **Regime:** ${d.breadth.regime}`,
+          `**Breadth:** ${d.breadth.advances} Adv / ${d.breadth.declines} Dec | ${d.breadth.pctAbove50}% > 50 EMA | ${d.breadth.pctAbove200}% > 200 EMA`,
+          ``,
+          `## Sector Rotation`,
+          ...d.sectors.map((s) => `- **${s.name}** [${s.quadrant}]: 1M ${fmtPct(s.ret1m, 1)} | RS 1M ${fmtPct(s.rs1m, 1)} | RS 3M ${fmtPct(s.rs3m, 1)}`),
+          ``,
+          `## Strong Ranked Setups (${tiers.Strong.length})`,
+          ...tiers.Strong.slice(0, 15).map((s) => `- **${s.symbol}** (${s.sector}) — LTP ₹${s.price} | ${s.setupType} | Entry ₹${s.entryLow}–₹${s.entryHigh} | SL ₹${s.stopLoss} | T2 ₹${s.target2} (1:${s.rrRatio}) | RS ${fmtPct(s.rsNifty, 1)}`),
+          ``,
+          `## Improving Setups (${tiers.Improving.length})`,
+          ...tiers.Improving.slice(0, 10).map((s) => `- **${s.symbol}** (${s.sector}) — LTP ₹${s.price} | Mom ${s.momentumScore} | RS ${fmtPct(s.rsNifty, 1)}`),
+          ``,
+          `## No-Trade / Avoid Decisions (${noTradeList.length})`,
+          ...noTradeList.slice(0, 15).map((s) => `- **${s.symbol}** (${s.techSignal}): ${s.noTradeReasons.join("; ")}`),
+        ];
+        const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `NSE_Trading_Research_Report_${d.meta.lastTradingDate}.md`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+
+      // ---------------- REUSABLE UI HELPERS ----------------
+      function kpiCard(title, value, sub, accentVar = null) {
+        return `<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 min-w-0">
+          <div class="text-xs text-[var(--muted-foreground)] font-medium">${esc(title)}</div>
+          <div class="text-lg font-bold tracking-tight tabular-nums mt-0.5" ${accentVar ? `style="color:${accentVar}"` : ""}>${esc(value)}</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug">${esc(sub)}</div>
+        </div>`;
+      }
+
+      function metricTile(label, value, sub) {
+        return `<div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-lg p-2.5">
+          <div class="text-xs text-[var(--muted-foreground)]">${esc(label)}</div>
+          <div class="font-bold tabular-nums mt-0.5">${esc(value)}</div>
+          <div class="text-xs text-[var(--muted-foreground)] truncate">${esc(sub)}</div>
+        </div>`;
+      }
+
+      function kvRow(k, v, cls = "") {
+        return `<div class="flex items-center justify-between gap-2 text-xs">
+          <span class="text-[var(--muted-foreground)]">${esc(k)}</span>
+          <span class="font-semibold tabular-nums text-right ${cls}">${esc(v)}</span>
+        </div>`;
+      }
+
+      // ---------------- INTERACTIVE TRADINGVIEW LIGHTWEIGHT CHARTS MODAL ----------------
+      // Uses TradingView's official open-source Lightweight Charts™ bundled 100% locally
+      // so charts NEVER fail with ERR_FAILED inside sandboxed preview panes or artifacts.
+      const tvModalState = {
+        sym: null,
+        tf: "1D",
+        oscMode: "stoch", // "stoch" | "rsi"
+        overlays: { ema20: true, ema50: true, vwap: true, vwma10: true, st: true, vol: true, sr: true },
+        mainChart: null,
+        oscChart: null,
+        ro: null,
+        barsCache: {},
+      };
+
+      function copyTextSafe(text, btnEl) {
+        const done = () => {
+          if (!btnEl) return;
+          const prev = btnEl.textContent;
+          btnEl.textContent = "✓ Copied!";
+          setTimeout(() => { btnEl.textContent = prev; }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+        } else {
+          fallbackCopy(text, done);
+        }
+      }
+
+      function fallbackCopy(text, cb) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (_) {}
+        document.body.removeChild(ta);
+        if (cb) cb();
+      }
+
+      function destroyTvCharts() {
+        if (tvModalState.ro) { try { tvModalState.ro.disconnect(); } catch (_) {} tvModalState.ro = null; }
+        if (tvModalState.mainChart) { try { tvModalState.mainChart.remove(); } catch (_) {} tvModalState.mainChart = null; }
+        if (tvModalState.oscChart) { try { tvModalState.oscChart.remove(); } catch (_) {} tvModalState.oscChart = null; }
+      }
+
+      function closeTvModal() {
+        destroyTvCharts();
+        const modal = document.getElementById("tvModal");
+        if (!modal) return;
+        modal.classList.add("hidden");
+        modal.innerHTML = "";
+        tvModalState.sym = null;
+      }
+
+      function parseEmbeddedBarsToUnix(stock) {
+        const bars = hydrateBarIndicators(stock);
+        return bars.map((b) => {
+          const t = typeof b[0] === "number" ? b[0] : Math.floor(Date.parse(b[0] + "T09:15:00Z") / 1000);
+          return [t, ...b.slice(1)];
+        });
+      }
+
+      function resampleWeeklyBars(dailyBars) {
+        if (!dailyBars.length) return [];
+        const groups = new Map();
+        dailyBars.forEach((b) => {
+          const dt = new Date(b[0] * 1000);
+          const day = dt.getUTCDay();
+          const diff = (day + 6) % 7; // Monday start
+          const mon = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate() - diff, 9, 15, 0));
+          const key = Math.floor(mon.getTime() / 1000);
+          const g = groups.get(key);
+          if (!g) {
+            groups.set(key, [key, b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
+          } else {
+            g[2] = Math.max(g[2], b[2]);
+            g[3] = Math.min(g[3], b[3]);
+            g[4] = b[4];
+            g[5] += b[5];
+            for (let k = 6; k <= 15; k++) g[k] = b[k];
+          }
+        });
+        return Array.from(groups.values()).sort((a, b) => a[0] - b[0]);
+      }
+
+      async function loadTvBars(sym, tf) {
+        const key = `${sym}_${tf}`;
+        if (tvModalState.barsCache[key]) return { bars: tvModalState.barsCache[key], live: true };
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+          try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 5000);
+            const r = await fetch(`/api/chart?symbol=${encodeURIComponent(sym)}&tf=${encodeURIComponent(tf)}`, { signal: ctrl.signal, cache: "no-store" });
+            clearTimeout(t);
+            if (r.ok) {
+              const j = await r.json();
+              if (j && Array.isArray(j.bars) && j.bars.length >= 5) {
+                tvModalState.barsCache[key] = j.bars;
+                return { bars: j.bars, live: true };
+              }
+            }
+          } catch (_) {}
+        }
+        const s = getStock(sym);
+        const daily = s ? parseEmbeddedBarsToUnix(s) : [];
+        if (tf === "1W") return { bars: resampleWeeklyBars(daily), live: false, actualTf: "1W" };
+        return { bars: daily, live: false, actualTf: "1D" };
+      }
+
+      function mountLightweightCharts(sym, bars, isLive) {
+        destroyTvCharts();
+        const mainEl = document.getElementById("tvLwcMain");
+        const oscEl = document.getElementById("tvLwcOsc");
+        const legendEl = document.getElementById("tvLwcLegend");
+        const s = getStock(sym);
+        if (!mainEl || !oscEl || !bars.length) return;
+
+        if (!window.LightweightCharts) {
+          mainEl.innerHTML = `<div class="p-6 text-xs text-[var(--muted-foreground)]">Chart engine unavailable; click "Full Tech Tab →" to inspect indicators.</div>`;
+          return;
+        }
+
+        const bg = getCssVar("--card");
+        const fg = getCssVar("--foreground");
+        const muted = getCssVar("--muted-foreground");
+        const border = getCssVar("--border");
+        const colUp = getCssVar("--success");
+        const colDn = getCssVar("--error");
+        const colWarn = getCssVar("--warning");
+        const c1 = getCssVar("--chart-1");
+        const c2 = getCssVar("--chart-2");
+        const c3 = getCssVar("--chart-3");
+        const c4 = getCssVar("--chart-4");
+        const isIntraday = tvModalState.tf === "15" || tvModalState.tf === "60";
+
+        const baseOpts = (w, h, showTime = true) => ({
+          width: w,
+          height: h,
+          layout: { background: { type: "solid", color: bg }, textColor: muted, fontSize: 12 },
+          grid: { vertLines: { color: border, style: 1 }, horzLines: { color: border, style: 1 } },
+          crosshair: { mode: 0 },
+          rightPriceScale: { borderColor: border },
+          timeScale: { borderColor: border, timeVisible: isIntraday, secondsVisible: false, visible: showTime },
+        });
+
+        const w = Math.max(320, mainEl.clientWidth);
+        const mainChart = window.LightweightCharts.createChart(mainEl, baseOpts(w, 345, false));
+        const oscChart = window.LightweightCharts.createChart(oscEl, baseOpts(w, 135, true));
+        tvModalState.mainChart = mainChart;
+        tvModalState.oscChart = oscChart;
+
+        // Candlesticks
+        const candleSeries = mainChart.addCandlestickSeries({
+          upColor: colUp, downColor: colDn, borderVisible: false, wickUpColor: colUp, wickDownColor: colDn,
+        });
+        candleSeries.setData(bars.map((b) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] })));
+
+        // Volume Histogram (bottom 18% of main pane)
+        if (tvModalState.overlays.vol) {
+          const volSeries = mainChart.addHistogramSeries({
+            priceFormat: { type: "volume" },
+            priceScaleId: "",
+          });
+          volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+          volSeries.setData(bars.map((b) => ({
+            time: b[0],
+            value: b[5],
+            color: b[4] >= b[1] ? "rgba(46,160,67,0.32)" : "rgba(248,81,73,0.32)",
+          })));
+        }
+
+        // Indicator overlays
+        const addLine = (idx, color, lw, title) => {
+          const ls = mainChart.addLineSeries({ color, lineWidth: lw, priceLineVisible: false, lastValueVisible: true, title });
+          ls.setData(bars.map((b) => ({ time: b[0], value: b[idx] })));
+          return ls;
+        };
+        if (tvModalState.overlays.ema20) addLine(6, c1, 1.5, "EMA20");
+        if (tvModalState.overlays.ema50) addLine(7, c2, 1.5, "EMA50");
+        if (tvModalState.overlays.vwap) addLine(8, c3, 1.5, "VWAP");
+        if (tvModalState.overlays.vwma10) addLine(13, c4, 2, "VWMA10");
+        if (tvModalState.overlays.st) {
+          const stSeries = mainChart.addLineSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: false, title: "ST" });
+          stSeries.setData(bars.map((b) => ({ time: b[0], value: b[9], color: b[10] === 1 ? colUp : colDn })));
+        }
+
+        // Support, Resistance & Invalidation price lines
+        if (tvModalState.overlays.sr && s) {
+          candleSeries.createPriceLine({ price: s.resistance1, color: colDn, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "R1" });
+          candleSeries.createPriceLine({ price: s.support1, color: colUp, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "S1" });
+          candleSeries.createPriceLine({ price: s.invalidation, color: colWarn, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "INV" });
+        }
+
+        // Oscillator Sub-Pane (Stochastic RSI or RSI+MACD)
+        if (tvModalState.oscMode === "stoch") {
+          const kSeries = oscChart.addLineSeries({ color: c1, lineWidth: 2, priceLineVisible: false, title: "%K" });
+          const dSeries = oscChart.addLineSeries({ color: c3, lineWidth: 1.5, priceLineVisible: false, title: "%D" });
+          kSeries.setData(bars.map((b) => ({ time: b[0], value: b[14] })));
+          dSeries.setData(bars.map((b) => ({ time: b[0], value: b[15] })));
+          kSeries.createPriceLine({ price: 80, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "OB" });
+          kSeries.createPriceLine({ price: 20, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "OS" });
+        } else {
+          const histSeries = oscChart.addHistogramSeries({ priceLineVisible: false, priceScaleId: "macd" });
+          oscChart.priceScale("macd").applyOptions({ visible: false, scaleMargins: { top: 0.25, bottom: 0.1 } });
+          histSeries.setData(bars.map((b) => ({ time: b[0], value: b[12], color: b[12] >= 0 ? "rgba(46,160,67,0.45)" : "rgba(248,81,73,0.45)" })));
+          const rsiSeries = oscChart.addLineSeries({ color: c1, lineWidth: 2, priceLineVisible: false, title: "RSI" });
+          rsiSeries.setData(bars.map((b) => ({ time: b[0], value: b[11] })));
+          rsiSeries.createPriceLine({ price: 70, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "70" });
+          rsiSeries.createPriceLine({ price: 30, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "30" });
+        }
+
+        // Sync zoom & pan between Main & Oscillator panes
+        let syncing = false;
+        mainChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+          if (syncing || !range) return;
+          syncing = true;
+          oscChart.timeScale().setVisibleLogicalRange(range);
+          syncing = false;
+        });
+        oscChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+          if (syncing || !range) return;
+          syncing = true;
+          mainChart.timeScale().setVisibleLogicalRange(range);
+          syncing = false;
+        });
+
+        // Crosshair readout bar
+        const byTime = new Map(bars.map((b) => [b[0], b]));
+        const renderLegendBar = (b) => {
+          if (!legendEl || !b) return;
+          const dt = new Date(b[0] * 1000).toISOString().replace("T", " ").slice(0, isIntraday ? 16 : 10);
+          legendEl.innerHTML = `
+            <span><strong>${dt}${isIntraday ? " IST" : ""}</strong></span>
+            <span>O: <strong>₹${b[1]}</strong></span>
+            <span>H: <strong>₹${b[2]}</strong></span>
+            <span>L: <strong>₹${b[3]}</strong></span>
+            <span>C: <strong class="${b[4] >= b[1] ? "text-[var(--success)]" : "text-[var(--error)]"}">₹${b[4]}</strong></span>
+            <span>Vol: ${fmtInt(b[5])}</span>
+            <span style="color:var(--chart-4)"><strong>VWMA10: ₹${b[13]}</strong></span>
+            <span>EMA20: ₹${b[6]}</span>
+            <span>VWAP: ₹${b[8]}</span>
+            <span>RSI: <strong>${b[11]}</strong></span>
+            <span>StochRSI: <strong>${b[14]}/${b[15]}</strong></span>
+            <span class="ml-auto text-[var(--muted-foreground)]">${isLive ? `Live NSE (${tvModalState.tf})` : "Snapshot (1D)"}</span>
+          `;
+        };
+        renderLegendBar(bars[bars.length - 1]);
+        mainChart.subscribeCrosshairMove((param) => {
+          const b = param && param.time ? byTime.get(param.time) : bars[bars.length - 1];
+          renderLegendBar(b || bars[bars.length - 1]);
+        });
+
+        mainChart.timeScale().fitContent();
+        oscChart.timeScale().fitContent();
+
+        // Responsive resize
+        if (window.ResizeObserver) {
+          const ro = new ResizeObserver(() => {
+            const nw = Math.max(320, mainEl.clientWidth);
+            mainChart.applyOptions({ width: nw });
+            oscChart.applyOptions({ width: nw });
+          });
+          ro.observe(mainEl);
+          tvModalState.ro = ro;
+        }
+      }
+
+      async function renderTvModal() {
+        const modal = document.getElementById("tvModal");
+        const sym = tvModalState.sym;
+        if (!modal || !sym) return;
+        const s = getStock(sym);
+        const tf = tvModalState.tf;
+        const osc = tvModalState.oscMode;
+        const nseUrl = tvChartUrl(sym, "NSE");
+
+        destroyTvCharts();
+        modal.classList.remove("hidden");
+        modal.innerHTML = `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl w-full max-w-[1160px] max-h-[95vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="px-4 py-2.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <span class="px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold">TradingView Engine</span>
+                <h3 class="text-sm font-bold truncate">NSE:${esc(sym)}${s ? ` — ${esc(s.name)}` : ""}</h3>
+                ${s ? `<span class="text-xs font-semibold tabular-nums">${fmtInr(s.price)}</span><span class="text-xs font-semibold tabular-nums ${pctColor(s.chg1d)}">${fmtPct(s.chg1d)}</span>` : ""}
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                <button type="button" id="btnTvFit"
+                  class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] font-medium cursor-pointer">
+                  Fit All
+                </button>
+                <a href="${nseUrl}" target="_blank" rel="noopener noreferrer"
+                  class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 no-underline">
+                  Open on TradingView.com ↗
+                </a>
+                <button type="button" id="btnTvCopyUrl"
+                  class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] font-medium cursor-pointer">
+                  Copy URL
+                </button>
+                <button type="button" id="btnTvInApp"
+                  class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] font-medium cursor-pointer">
+                  Tech Tab →
+                </button>
+                <button type="button" id="btnTvClose" title="Close (Esc)"
+                  class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--error)] hover:text-[var(--error)] font-bold cursor-pointer">
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            <div class="px-4 py-2 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[var(--muted-foreground)] font-medium">Timeframe:</span>
+                ${[["15", "15m"], ["60", "1H"], ["1D", "1D"], ["1W", "1W"]].map(([val, lbl]) => `
+                  <button type="button" data-tv-tf="${val}" class="px-2 py-1 rounded border cursor-pointer ${tf === val ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold" : "bg-[var(--card)] border-[var(--border)]"}">${lbl}</button>
+                `).join("")}
+                <span class="text-[var(--muted-foreground)] font-medium ml-2">Indicators:</span>
+                ${[
+                  ["vwma10", "VWMA 10", "var(--chart-4)"],
+                  ["ema20", "EMA 20", "var(--chart-1)"],
+                  ["ema50", "EMA 50", "var(--chart-2)"],
+                  ["vwap", "VWAP", "var(--chart-3)"],
+                  ["st", "Supertrend", "var(--success)"],
+                  ["sr", "S/R & Inv", "var(--warning)"],
+                  ["vol", "Vol", "var(--muted-foreground)"],
+                ].map(([k, lbl, col]) => `
+                  <button type="button" data-tv-ov="${k}" class="px-2 py-1 rounded border cursor-pointer inline-flex items-center gap-1 ${tvModalState.overlays[k] ? "border-[var(--primary)] bg-[var(--card)] text-[var(--foreground)] font-medium" : "border-[var(--border)] text-[var(--muted-foreground)]"}">
+                    <span class="w-2 h-2 rounded-full inline-block" style="background:${col};opacity:${tvModalState.overlays[k] ? 1 : 0.35}"></span>${lbl}
+                  </button>
+                `).join("")}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-[var(--muted-foreground)] font-medium">Sub-pane:</span>
+                <button type="button" data-tv-osc="stoch" class="px-2 py-1 rounded border cursor-pointer ${osc === "stoch" ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold" : "bg-[var(--card)] border-[var(--border)]"}">Stochastic RSI</button>
+                <button type="button" data-tv-osc="rsi" class="px-2 py-1 rounded border cursor-pointer ${osc === "rsi" ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)] font-semibold" : "bg-[var(--card)] border-[var(--border)]"}">RSI + MACD</button>
+              </div>
+            </div>
+
+            <div id="tvLwcLegend" class="px-4 py-1.5 bg-[var(--card)] border-b border-[var(--card-border)] text-xs tabular-nums flex flex-wrap items-center gap-x-3 gap-y-1">
+              Loading live NSE ${esc(tf)} candles for ${esc(sym)}...
+            </div>
+
+            <div class="bg-[var(--card)] px-2 pt-1 pb-2 space-y-1 overflow-y-auto">
+              <div id="tvLwcMain" class="w-full h-[345px]"></div>
+              <div class="text-xs text-[var(--muted-foreground)] px-2 flex items-center justify-between">
+                <span><strong>${osc === "stoch" ? "Stochastic RSI (14, 14, 3, 3) — %K (blue) · %D (amber)" : "RSI (14) & MACD Histogram"}</strong> · Scroll to zoom · Drag to pan</span>
+                <span class="font-mono text-[11px] select-all">${esc(nseUrl)}</span>
+              </div>
+              <div id="tvLwcOsc" class="w-full h-[135px]"></div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("btnTvClose").onclick = closeTvModal;
+        document.getElementById("btnTvCopyUrl").onclick = (ev) => copyTextSafe(nseUrl, ev.currentTarget);
+        document.getElementById("btnTvFit").onclick = () => {
+          if (tvModalState.mainChart) tvModalState.mainChart.timeScale().fitContent();
+          if (tvModalState.oscChart) tvModalState.oscChart.timeScale().fitContent();
+        };
+        document.getElementById("btnTvInApp").onclick = () => {
+          closeTvModal();
+          state.selectedTechSymbol = sym;
+          switchPage("technical");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        };
+        modal.querySelectorAll("[data-tv-tf]").forEach((b) => {
+          b.onclick = () => { tvModalState.tf = b.dataset.tvTf; renderTvModal(); };
+        });
+        modal.querySelectorAll("[data-tv-ov]").forEach((b) => {
+          b.onclick = () => {
+            const k = b.dataset.tvOv;
+            tvModalState.overlays[k] = !tvModalState.overlays[k];
+            renderTvModal();
+          };
+        });
+        modal.querySelectorAll("[data-tv-osc]").forEach((b) => {
+          b.onclick = () => { tvModalState.oscMode = b.dataset.tvOsc; renderTvModal(); };
+        });
+        modal.onclick = (ev) => { if (ev.target === modal) closeTvModal(); };
+
+        const { bars, live } = await loadTvBars(sym, tf);
+        if (tvModalState.sym === sym && tvModalState.tf === tf) {
+          mountLightweightCharts(sym, bars, live);
+        }
+      }
+
+      function openTvModal(sym) {
+        tvModalState.sym = sym;
+        renderTvModal();
+      }
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && tvModalState.sym) closeTvModal();
+      });
+
+      // ---------------- GLOBAL EVENT DELEGATION ----------------
+      document.addEventListener("click", (e) => {
+        // Page Tabs
+        const tabBtn = e.target.closest("[data-page]");
+        if (tabBtn) {
+          switchPage(tabBtn.dataset.page);
+          return;
+        }
+
+        // Universal Table Sorter
+        const th = e.target.closest("th[data-sort-key]");
+        if (th) {
+          const pk = th.dataset.sortPage;
+          const sk = th.dataset.sortKey;
+          const sf = th.dataset.sortField || "sortKey";
+          const df = th.dataset.dirField || "sortDir";
+          if (state[pk][sf] === sk) {
+            state[pk][df] = state[pk][df] === "desc" ? "asc" : "desc";
+          } else {
+            state[pk][sf] = sk;
+            state[pk][df] = sk === "symbol" || sk === "name" ? "asc" : "desc";
+          }
+          renderActivePage();
+          return;
+        }
+
+        // Cross-page Stock Actions (star, tv-chart, copy-tv, chart, fund, calc)
+        const actBtn = e.target.closest("[data-action]");
+        if (actBtn) {
+          const act = actBtn.dataset.action;
+          const sym = actBtn.dataset.sym;
+          if (act === "tv-chart") {
+            openTvModal(sym);
+          } else if (act === "copy-tv") {
+            copyTextSafe(tvChartUrl(sym, "NSE"), actBtn);
+          } else if (act === "star") {
+            if (state.shortlist.has(sym)) state.shortlist.delete(sym); else state.shortlist.add(sym);
+            saveShortlist();
+            renderNav();
+            renderActivePage();
+          } else if (act === "chart") {
+            state.selectedTechSymbol = sym;
+            switchPage("technical");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          } else if (act === "fund") {
+            state.selectedFundSymbol = sym;
+            switchPage("fundamental");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          } else if (act === "calc") {
+            loadStockIntoRiskCalc(sym, "auto");
+            switchPage("risk");
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }
+        }
+      });
+
+      // Live Theme Sync & Resize Redraws for all <canvas> charts
+      function redrawVisibleCharts() {
+        if (!state.data) return;
+        if (state.activePage === "momentum") drawMomentumChart();
+        if (state.activePage === "technical") drawTechnicalCharts(getStock(state.selectedTechSymbol));
+        if (state.activePage === "fundamental") drawQuarterChart(getStock(state.selectedFundSymbol)?.fundamentals?.quarters || []);
+        if (state.activePage === "report") drawSectorRrgChart();
+      }
+      window.addEventListener("themechange", redrawVisibleCharts);
+      window.addEventListener("resize", () => { clearTimeout(window.__rszT); window.__rszT = setTimeout(redrawVisibleCharts, 140); });
+
+      // ---------------- INIT ----------------
+      document.addEventListener("DOMContentLoaded", () => {
+        loadLocalPrefs();
+
+        document.getElementById("btnSyncNow").onclick = () => autoSyncLiveData({ force: true, silent: false });
+        document.getElementById("autoRefreshSelect").onchange = configureAutoRefresh;
+
+        document.getElementById("fileImportJson").onchange = (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(reader.result);
+              if (applyDataset(parsed, "Imported Live JSON")) {
+                showBanner(`Loaded ${parsed.meta.stockCount} NSE stocks from ${file.name} (${parsed.meta.fetchedAt}).`);
+              }
+            } catch (err) {
+              showBanner("Failed to parse JSON file: " + err.message);
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = "";
+        };
+
+        // 1. Render immediately from embedded latest dataset if available
+        if (window.__EMBEDDED_NSE_DATA__) {
+          applyDataset(window.__EMBEDDED_NSE_DATA__, "Latest Snapshot");
+        }
+
+        // 2. Auto-update whenever opened!
+        configureAutoRefresh();
+        autoSyncLiveData({ force: false, silent: true });
+      });
+    })();
+  </script>
+</body>
+</html>

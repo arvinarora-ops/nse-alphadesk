@@ -1,0 +1,36 @@
+name: Auto-Update NSE 200 Dashboard Data
+
+on:
+  schedule:
+    # Mon-Fri during NSE market hours & post-close: 10:15, 12:15, 14:15, 16:00 IST
+    - cron: "45 4,6,8 * * 1-5"
+    - cron: "30 10 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch latest NSE 200 OHLCV & Fundamentals
+        run: |
+          python3 fetch_nse_data.py market_data.json
+          python3 build_dashboard.py index.html
+
+      - name: Commit & push refreshed dashboard
+        run: |
+          git config user.name "NSE AlphaDesk Auto-Updater"
+          git config user.email "actions@github.com"
+          git add market_data.json index.html
+          git diff --staged --quiet || git commit -m "chore: auto-refresh NSE 200 market data"
+          git push

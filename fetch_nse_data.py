@@ -46,7 +46,21 @@ SECTOR_INDICES = {
     "Media": "^CNXMEDIA",
 }
 
-# Curated 120+ liquid NSE 200 universe mapped to their primary NSE Sector Index
+MC_INDEX_FALLBACKS = {
+    "Nifty 50": "in;NSX",
+    "Banking": "in;nbx",
+    "Financial Services": "in;cnxf",
+    "Midcap 100": "in;ccx",
+    "BSE Sensex": "in;SEN",
+}
+
+EXTRA_INDICES = {
+    "Midcap 100": "^NSEMDCP100",
+    "BSE Sensex": "^BSESN",
+    "India VIX": "^INDIAVIX",
+}
+
+# Curated 140+ liquid NSE 200 & F&O universe mapped to their primary NSE Sector Index
 NSE_UNIVERSE = [
     # Banking (Private)
     ("HDFCBANK.NS", "HDFC Bank", "Banking"),
@@ -58,9 +72,12 @@ NSE_UNIVERSE = [
     ("IDFCFIRSTB.NS", "IDFC First Bank", "Banking"),
     ("AUBANK.NS", "AU Small Finance Bank", "Banking"),
     ("BANDHANBNK.NS", "Bandhan Bank", "Banking"),
+    ("RBLBANK.NS", "RBL Bank Limited", "Banking"),
+    ("CUB.NS", "City Union Bank", "Banking"),
     # PSU Bank
     ("SBIN.NS", "State Bank of India", "PSU Bank"),
     ("BANKBARODA.NS", "Bank of Baroda", "PSU Bank"),
+    ("BANKINDIA.NS", "Bank of India", "PSU Bank"),
     ("PNB.NS", "Punjab National Bank", "PSU Bank"),
     ("CANBK.NS", "Canara Bank", "PSU Bank"),
     ("UNIONBANK.NS", "Union Bank of India", "PSU Bank"),
@@ -81,6 +98,8 @@ NSE_UNIVERSE = [
     ("SBICARD.NS", "SBI Cards", "Financial Services"),
     ("BSE.NS", "BSE Limited", "Financial Services"),
     ("HDFCAMC.NS", "HDFC AMC", "Financial Services"),
+    ("KFINTECH.NS", "KFin Technologies Ltd", "Financial Services"),
+    ("PNBHOUSING.NS", "PNB Housing Finance Ltd", "Financial Services"),
     # IT
     ("TCS.NS", "Tata Consultancy Services", "IT"),
     ("INFY.NS", "Infosys", "IT"),
@@ -107,6 +126,7 @@ NSE_UNIVERSE = [
     ("ALKEM.NS", "Alkem Laboratories", "Pharma"),
     ("MAXHEALTH.NS", "Max Healthcare", "Pharma"),
     ("BIOCON.NS", "Biocon", "Pharma"),
+    ("GLENMARK.NS", "Glenmark Pharmaceuticals", "Pharma"),
     # Auto
     ("M&M.NS", "Mahindra & Mahindra", "Auto"),
     ("MARUTI.NS", "Maruti Suzuki", "Auto"),
@@ -171,6 +191,7 @@ NSE_UNIVERSE = [
     ("BHEL.NS", "Bharat Heavy Electricals", "Infra"),
     ("CUMMINSIND.NS", "Cummins India", "Infra"),
     ("CGPOWER.NS", "CG Power & Industrial", "Infra"),
+    ("KAYNES.NS", "Kaynes Technology India", "Infra"),
     ("INDIGO.NS", "InterGlobe Aviation", "Infra"),
     ("IRCTC.NS", "IRCTC", "Infra"),
     # Realty
@@ -253,6 +274,39 @@ def fetch_mc_stock_chart(nse_symbol):
             dt = datetime.datetime.fromtimestamp(ts[i], tz=ist).strftime("%Y-%m-%d")
             bars.append({"d": dt, "o": float(o), "h": float(h), "l": float(l), "c": float(c), "v": int(v)})
         return {"meta": {"symbol": nse_symbol}, "bars": bars} if len(bars) >= 40 else None
+    except Exception:
+        return None
+
+
+def fetch_mc_index_chart(mc_symbol, yahoo_symbol):
+    """Fetch 1Y daily OHLCV for NSE/BSE benchmark indices from Moneycontrol UDF API."""
+    now = int(time.time())
+    yr = now - 375 * 86400
+    url = (
+        f"https://priceapi.moneycontrol.com/techCharts/indianMarket/index/history"
+        f"?symbol={urllib.parse.quote(mc_symbol)}&resolution=1D&from={yr}&to={now}&countback=265&currencyCode=INR"
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Referer": "https://www.moneycontrol.com/"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        if d.get("s") != "ok":
+            return None
+        ts = d.get("t", [])
+        os_, hs, ls, cs, vs = d.get("o", []), d.get("h", []), d.get("l", []), d.get("c", []), d.get("v", [])
+        ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+        bars = []
+        for i in range(len(ts)):
+            c = cs[i] if i < len(cs) else None
+            o = os_[i] if i < len(os_) else c
+            h = hs[i] if i < len(hs) else c
+            l = ls[i] if i < len(ls) else c
+            v = vs[i] if i < len(vs) and vs[i] is not None else 0
+            if not c or c <= 0 or not h or not l:
+                continue
+            dt = datetime.datetime.fromtimestamp(ts[i], tz=ist).strftime("%Y-%m-%d")
+            bars.append({"d": dt, "o": float(o), "h": float(h), "l": float(l), "c": float(c), "v": int(v)})
+        return {"meta": {"symbol": yahoo_symbol}, "bars": bars} if len(bars) >= 20 else None
     except Exception:
         return None
 
@@ -669,8 +723,10 @@ def pct_return(closes, lookback):
 def build_index_metrics(name, symbol, chart_data, nifty_returns=None):
     bars = chart_data["bars"]
     closes = [b["c"] for b in bars]
+    opens = [b["o"] for b in bars]
     highs = [b["h"] for b in bars]
     lows = [b["l"] for b in bars]
+    vols = [b.get("v", 0) or 0 for b in bars]
     ltp = closes[-1]
     prev = closes[-2] if len(closes) >= 2 else ltp
     chg_1d = ((ltp - prev) / prev * 100.0) if prev else 0.0
@@ -683,6 +739,19 @@ def build_index_metrics(name, symbol, chart_data, nifty_returns=None):
     ema200 = calc_ema_series(closes, 200)[-1]
     rsi = calc_rsi_series(closes, 14)[-1]
     adx, _, _ = calc_adx(highs, lows, closes, 14)
+
+    last_open = opens[-1] if opens else ltp
+    last_high = highs[-1] if highs else ltp
+    last_low = lows[-1] if lows else ltp
+    last_vol = vols[-1] if vols else 0
+    recent_vols = [v for v in vols[-21:-1] if v > 0]
+    avg_vol = int(sum(recent_vols) / len(recent_vols)) if recent_vols else last_vol
+    rvol = (last_vol / avg_vol) if (avg_vol > 0 and last_vol > 0) else 1.0
+    typical_vwap = (last_high + last_low + ltp) / 3.0
+    recent_highs = highs[-20:] if len(highs) >= 5 else highs
+    recent_lows = lows[-20:] if len(lows) >= 5 else lows
+    resistance = max(recent_highs) if recent_highs else ltp * 1.015
+    support = min(recent_lows) if recent_lows else ltp * 0.985
 
     rs_1m = ret_1m - (nifty_returns["ret1m"] if nifty_returns else ret_1m)
     rs_3m = ret_3m - (nifty_returns["ret3m"] if nifty_returns else ret_3m)
@@ -704,6 +773,16 @@ def build_index_metrics(name, symbol, chart_data, nifty_returns=None):
         "name": name,
         "symbol": symbol,
         "price": safe_round(ltp, 2),
+        "prevClose": safe_round(prev, 2),
+        "open": safe_round(last_open, 2),
+        "high": safe_round(last_high, 2),
+        "low": safe_round(last_low, 2),
+        "volume": int(last_vol),
+        "avgVolume": int(avg_vol),
+        "rvol": safe_round(max(0.5, min(4.5, rvol)), 2),
+        "vwap": safe_round(typical_vwap, 2),
+        "support": safe_round(support, 2),
+        "resistance": safe_round(resistance, 2),
         "chg1d": safe_round(chg_1d, 2),
         "ret1w": safe_round(ret_1w, 2),
         "ret1m": safe_round(ret_1m, 2),
@@ -1308,19 +1387,22 @@ def fetch_all_market_data(output_path=None):
             if res and len(res["bars"]) >= 20:
                 index_charts[name] = (sym, res)
 
-    if "Nifty 50" not in index_charts:
-        # Fallback to Moneycontrol Nifty 50 index
-        now = int(time.time())
-        yr = now - 375 * 86400
-        url = f"https://priceapi.moneycontrol.com/techCharts/indianMarket/index/history?symbol=in%3BNSX&resolution=1D&from={yr}&to={now}&countback=265&currencyCode=INR"
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Referer": "https://www.moneycontrol.com/"})
-        d = json.loads(urllib.request.urlopen(req, timeout=10).read())
-        ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-        bars = [
-            {"d": datetime.datetime.fromtimestamp(d["t"][i], tz=ist).strftime("%Y-%m-%d"), "o": float(d["o"][i]), "h": float(d["h"][i]), "l": float(d["l"][i]), "c": float(d["c"][i]), "v": int(d["v"][i] or 0)}
-            for i in range(len(d["t"])) if d["c"][i]
-        ]
-        index_charts["Nifty 50"] = ("^NSEI", {"meta": {"symbol": "^NSEI"}, "bars": bars})
+    # Fallback to Moneycontrol for any missing sector indices (e.g., Financial Services, Nifty 50)
+    for name, sym in SECTOR_INDICES.items():
+        if name not in index_charts and name in MC_INDEX_FALLBACKS:
+            mc_res = fetch_mc_index_chart(MC_INDEX_FALLBACKS[name], sym)
+            if mc_res:
+                index_charts[name] = (sym, mc_res)
+
+    # Fetch extra benchmark indices (Midcap 100, BSE Sensex, India VIX)
+    extra_index_charts = {}
+    for name, sym in EXTRA_INDICES.items():
+        mc_sym = MC_INDEX_FALLBACKS.get(name)
+        res = fetch_mc_index_chart(mc_sym, sym) if mc_sym else None
+        if not res:
+            res = fetch_yahoo_chart(sym, "1y", "1d", "query1.finance.yahoo.com")
+        if res and len(res["bars"]) >= 20:
+            extra_index_charts[name] = (sym, res)
 
     nifty_sym, nifty_chart = index_charts["Nifty 50"]
     nifty_metrics = build_index_metrics("Nifty 50", nifty_sym, nifty_chart)
@@ -1330,18 +1412,29 @@ def fetch_all_market_data(output_path=None):
             continue
         sectors_map[name] = build_index_metrics(name, sym, chart, nifty_metrics)
 
-    print(f"      Loaded {len(index_charts)} indices in {time.time() - t0:.1f}s", flush=True)
-    print(f"[2/3] Fetching 1Y OHLCV for {len(NSE_UNIVERSE)} NSE 200 equities (Moneycontrol + Yahoo fallback)...", flush=True)
+    extra_indices_list = [
+        build_index_metrics(name, sym, chart, nifty_metrics)
+        for name, (sym, chart) in extra_index_charts.items()
+    ]
+
+    print(f"      Loaded {len(index_charts)} sector indices + {len(extra_indices_list)} extra indices in {time.time() - t0:.1f}s", flush=True)
+    print(f"[2/3] Fetching 1Y OHLCV for {len(NSE_UNIVERSE)} NSE 200 & F&O equities (Yahoo v8 + Moneycontrol fallback)...", flush=True)
     stock_charts = {}
-    ex = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=6)
     try:
         fut_map = {
-            ex.submit(fetch_mc_stock_chart, sym.replace(".NS", "")): (sym, name, sec)
-            for sym, name, sec in NSE_UNIVERSE
+            ex.submit(
+                fetch_yahoo_chart,
+                sym,
+                "1y",
+                "1d",
+                "query1.finance.yahoo.com" if i % 2 == 0 else "query2.finance.yahoo.com",
+            ): (sym, name, sec)
+            for i, (sym, name, sec) in enumerate(NSE_UNIVERSE)
         }
         done_cnt = 0
         try:
-            for fut in concurrent.futures.as_completed(fut_map, timeout=55):
+            for fut in concurrent.futures.as_completed(fut_map, timeout=65):
                 sym, name, sec = fut_map[fut]
                 done_cnt += 1
                 try:
@@ -1357,17 +1450,17 @@ def fetch_all_market_data(output_path=None):
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
 
-    # Fallback to Yahoo only for a small number of missing symbols
-    missing = [(sym, name, sec) for sym, name, sec in NSE_UNIVERSE if sym not in stock_charts][:15]
+    # Fallback to Moneycontrol for any symbols missed by Yahoo
+    missing = [(sym, name, sec) for sym, name, sec in NSE_UNIVERSE if sym not in stock_charts]
     if missing:
-        ex2 = concurrent.futures.ThreadPoolExecutor(max_workers=3)
+        ex2 = concurrent.futures.ThreadPoolExecutor(max_workers=4)
         try:
             fut_map = {
-                ex2.submit(fetch_yahoo_chart, sym, "1y", "1d", "query1.finance.yahoo.com" if i % 2 == 0 else "query2.finance.yahoo.com"): sym
-                for i, (sym, _, _) in enumerate(missing)
+                ex2.submit(fetch_mc_stock_chart, sym.replace(".NS", "")): sym
+                for sym, _, _ in missing
             }
             try:
-                for fut in concurrent.futures.as_completed(fut_map, timeout=15):
+                for fut in concurrent.futures.as_completed(fut_map, timeout=30):
                     sym = fut_map[fut]
                     try:
                         res = fut.result(timeout=1)
@@ -1645,6 +1738,7 @@ def fetch_all_market_data(output_path=None):
             "regimeNote": regime_note,
         },
         "sectors": sectors_list,
+        "extraIndices": extra_indices_list,
         "stocks": stocks,
     }
 

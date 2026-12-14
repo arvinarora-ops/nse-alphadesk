@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NSE AlphaDesk — 7-Page Trading & Research Dashboard</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%232f81f7'/><text x='16' y='21' text-anchor='middle' font-family='sans-serif' font-size='11' font-weight='bold' fill='white'>NSE</text></svg>" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style id="standalone-theme">
     :root {
@@ -3420,7 +3421,13 @@
           timeScale: { borderColor: border, timeVisible: isIntraday, secondsVisible: false, visible: showTime },
         });
 
-        const w = Math.max(320, mainEl.clientWidth);
+        const cleanBars = bars.filter((b) =>
+          Number.isFinite(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2]) &&
+          Number.isFinite(b[3]) && Number.isFinite(b[4]) && b[4] > 0
+        );
+        if (!cleanBars.length) return;
+
+        const w = Math.max(320, mainEl.clientWidth || 720);
         const mainChart = window.LightweightCharts.createChart(mainEl, baseOpts(w, 345, false));
         const oscChart = window.LightweightCharts.createChart(oscEl, baseOpts(w, 135, true));
         tvModalState.mainChart = mainChart;
@@ -3430,7 +3437,7 @@
         const candleSeries = mainChart.addCandlestickSeries({
           upColor: colUp, downColor: colDn, borderVisible: false, wickUpColor: colUp, wickDownColor: colDn,
         });
-        candleSeries.setData(bars.map((b) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] })));
+        candleSeries.setData(cleanBars.map((b) => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] })));
 
         // Volume Histogram (bottom 18% of main pane)
         if (tvModalState.overlays.vol) {
@@ -3439,9 +3446,9 @@
             priceScaleId: "",
           });
           volSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-          volSeries.setData(bars.map((b) => ({
+          volSeries.setData(cleanBars.map((b) => ({
             time: b[0],
-            value: b[5],
+            value: Number.isFinite(b[5]) ? b[5] : 0,
             color: b[4] >= b[1] ? "rgba(46,160,67,0.32)" : "rgba(248,81,73,0.32)",
           })));
         }
@@ -3449,7 +3456,7 @@
         // Indicator overlays
         const addLine = (idx, color, lw, title) => {
           const ls = mainChart.addLineSeries({ color, lineWidth: lw, priceLineVisible: false, lastValueVisible: true, title });
-          ls.setData(bars.map((b) => ({ time: b[0], value: b[idx] })));
+          ls.setData(cleanBars.filter((b) => Number.isFinite(b[idx])).map((b) => ({ time: b[0], value: b[idx] })));
           return ls;
         };
         if (tvModalState.overlays.ema20) addLine(6, c1, 1.5, "EMA20");
@@ -3458,51 +3465,49 @@
         if (tvModalState.overlays.vwma10) addLine(13, c4, 2, "VWMA10");
         if (tvModalState.overlays.st) {
           const stSeries = mainChart.addLineSeries({ lineWidth: 2, priceLineVisible: false, lastValueVisible: false, title: "ST" });
-          stSeries.setData(bars.map((b) => ({ time: b[0], value: b[9], color: b[10] === 1 ? colUp : colDn })));
+          stSeries.setData(cleanBars.filter((b) => Number.isFinite(b[9])).map((b) => ({ time: b[0], value: b[9], color: b[10] === 1 ? colUp : colDn })));
         }
 
         // Support, Resistance & Invalidation price lines
         if (tvModalState.overlays.sr && s) {
-          candleSeries.createPriceLine({ price: s.resistance1, color: colDn, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "R1" });
-          candleSeries.createPriceLine({ price: s.support1, color: colUp, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "S1" });
-          candleSeries.createPriceLine({ price: s.invalidation, color: colWarn, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "INV" });
+          if (Number.isFinite(s.resistance1)) candleSeries.createPriceLine({ price: s.resistance1, color: colDn, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "R1" });
+          if (Number.isFinite(s.support1)) candleSeries.createPriceLine({ price: s.support1, color: colUp, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "S1" });
+          if (Number.isFinite(s.invalidation)) candleSeries.createPriceLine({ price: s.invalidation, color: colWarn, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "INV" });
         }
 
         // Oscillator Sub-Pane (Stochastic RSI or RSI+MACD)
         if (tvModalState.oscMode === "stoch") {
           const kSeries = oscChart.addLineSeries({ color: c1, lineWidth: 2, priceLineVisible: false, title: "%K" });
           const dSeries = oscChart.addLineSeries({ color: c3, lineWidth: 1.5, priceLineVisible: false, title: "%D" });
-          kSeries.setData(bars.map((b) => ({ time: b[0], value: b[14] })));
-          dSeries.setData(bars.map((b) => ({ time: b[0], value: b[15] })));
+          kSeries.setData(cleanBars.filter((b) => Number.isFinite(b[14])).map((b) => ({ time: b[0], value: b[14] })));
+          dSeries.setData(cleanBars.filter((b) => Number.isFinite(b[15])).map((b) => ({ time: b[0], value: b[15] })));
           kSeries.createPriceLine({ price: 80, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "OB" });
           kSeries.createPriceLine({ price: 20, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "OS" });
         } else {
           const histSeries = oscChart.addHistogramSeries({ priceLineVisible: false, priceScaleId: "macd" });
           oscChart.priceScale("macd").applyOptions({ visible: false, scaleMargins: { top: 0.25, bottom: 0.1 } });
-          histSeries.setData(bars.map((b) => ({ time: b[0], value: b[12], color: b[12] >= 0 ? "rgba(46,160,67,0.45)" : "rgba(248,81,73,0.45)" })));
+          histSeries.setData(cleanBars.filter((b) => Number.isFinite(b[12])).map((b) => ({ time: b[0], value: b[12], color: b[12] >= 0 ? "rgba(46,160,67,0.45)" : "rgba(248,81,73,0.45)" })));
           const rsiSeries = oscChart.addLineSeries({ color: c1, lineWidth: 2, priceLineVisible: false, title: "RSI" });
-          rsiSeries.setData(bars.map((b) => ({ time: b[0], value: b[11] })));
+          rsiSeries.setData(cleanBars.filter((b) => Number.isFinite(b[11])).map((b) => ({ time: b[0], value: b[11] })));
           rsiSeries.createPriceLine({ price: 70, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "70" });
           rsiSeries.createPriceLine({ price: 30, color: border, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "30" });
         }
 
-        // Sync zoom & pan between Main & Oscillator panes
-        let syncing = false;
+        mainChart.timeScale().fitContent();
+        oscChart.timeScale().fitContent();
+
+        // One-way throttled range sync (main -> osc) prevents any recursive event loop on intraday timeframes
+        let syncRaf = 0;
         mainChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-          if (syncing || !range) return;
-          syncing = true;
-          oscChart.timeScale().setVisibleLogicalRange(range);
-          syncing = false;
-        });
-        oscChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-          if (syncing || !range) return;
-          syncing = true;
-          mainChart.timeScale().setVisibleLogicalRange(range);
-          syncing = false;
+          if (!range || syncRaf) return;
+          syncRaf = requestAnimationFrame(() => {
+            syncRaf = 0;
+            try { if (tvModalState.oscChart === oscChart) oscChart.timeScale().setVisibleLogicalRange(range); } catch (_) {}
+          });
         });
 
         // Crosshair readout bar
-        const byTime = new Map(bars.map((b) => [b[0], b]));
+        const byTime = new Map(cleanBars.map((b) => [b[0], b]));
         const renderLegendBar = (b) => {
           if (!legendEl || !b) return;
           const dt = new Date(b[0] * 1000).toISOString().replace("T", " ").slice(0, isIntraday ? 16 : 10);
@@ -3521,21 +3526,22 @@
             <span class="ml-auto text-[var(--muted-foreground)]">${isLive ? `Live NSE (${tvModalState.tf})` : "Snapshot (1D)"}</span>
           `;
         };
-        renderLegendBar(bars[bars.length - 1]);
+        renderLegendBar(cleanBars[cleanBars.length - 1]);
         mainChart.subscribeCrosshairMove((param) => {
-          const b = param && param.time ? byTime.get(param.time) : bars[bars.length - 1];
-          renderLegendBar(b || bars[bars.length - 1]);
+          const b = param && param.time ? byTime.get(param.time) : cleanBars[cleanBars.length - 1];
+          renderLegendBar(b || cleanBars[cleanBars.length - 1]);
         });
 
-        mainChart.timeScale().fitContent();
-        oscChart.timeScale().fitContent();
-
-        // Responsive resize
+        // Responsive resize with width-delta guard
+        let lastWidth = w;
         if (window.ResizeObserver) {
           const ro = new ResizeObserver(() => {
-            const nw = Math.max(320, mainEl.clientWidth);
-            mainChart.applyOptions({ width: nw });
-            oscChart.applyOptions({ width: nw });
+            const nw = Math.max(320, mainEl.clientWidth || 720);
+            if (Math.abs(nw - lastWidth) > 2) {
+              lastWidth = nw;
+              mainChart.applyOptions({ width: nw });
+              oscChart.applyOptions({ width: nw });
+            }
           });
           ro.observe(mainEl);
           tvModalState.ro = ro;

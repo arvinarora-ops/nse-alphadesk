@@ -1050,6 +1050,71 @@
         };
       }
 
+      const JSDELIVR_JSON = "https://cdn.jsdelivr.net/gh/arvinarora-ops/nse-alphadesk@main/market_data.json";
+      let _lastAutoSyncMs = 0;
+
+      async function liveTradingViewQuickScan() {
+        if (!state.data || !Array.isArray(state.data.stocks) || !state.data.stocks.length) return 0;
+        const stocks = state.data.stocks;
+        const tickers = ["NSE:NIFTY", ...stocks.map((s) => `NSE:${s.symbol}`)];
+        const cols = ["close", "change", "volume", "RSI", "EMA20", "EMA50", "EMA200", "relative_volume_10d_calc"];
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 7000);
+        try {
+          const resp = await fetch("https://scanner.tradingview.com/india/scan", {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=UTF-8" },
+            body: JSON.stringify({ symbols: { tickers }, columns: cols }),
+            signal: ctrl.signal,
+            cache: "no-store",
+          });
+          clearTimeout(timer);
+          if (!resp.ok) return 0;
+          const json = await resp.json();
+          if (!json || !Array.isArray(json.data)) return 0;
+          const map = new Map();
+          for (const row of json.data) {
+            if (row && row.s && Array.isArray(row.d)) {
+              const obj = {};
+              cols.forEach((c, i) => { obj[c] = row.d[i]; });
+              map.set(row.s, obj);
+            }
+          }
+          const n50 = map.get("NSE:NIFTY");
+          if (n50 && typeof n50.close === "number" && state.data.nifty50) {
+            state.data.nifty50.price = Number(n50.close.toFixed(2));
+            if (typeof n50.change === "number") state.data.nifty50.chg1d = Number(n50.change.toFixed(2));
+          }
+          let updated = 0;
+          for (const s of stocks) {
+            const tv = map.get(`NSE:${s.symbol}`);
+            if (!tv || typeof tv.close !== "number" || tv.close <= 0) continue;
+            s.price = Number(tv.close.toFixed(2));
+            if (typeof tv.change === "number") s.chg1d = Number(tv.change.toFixed(2));
+            if (typeof tv.volume === "number" && tv.volume > 0) s.volume = Math.round(tv.volume);
+            if (typeof tv.RSI === "number") s.rsi = Number(tv.RSI.toFixed(1));
+            if (typeof tv.EMA20 === "number") s.ema20 = Number(tv.EMA20.toFixed(2));
+            if (typeof tv.EMA50 === "number") s.ema50 = Number(tv.EMA50.toFixed(2));
+            if (typeof tv.EMA200 === "number") s.ema200 = Number(tv.EMA200.toFixed(2));
+            if (typeof tv.relative_volume_10d_calc === "number" && tv.relative_volume_10d_calc > 0) {
+              s.rvol = Number(tv.relative_volume_10d_calc.toFixed(2));
+            }
+            updated++;
+          }
+          if (updated > 0) {
+            recalcBreadthAndRanks(state.data);
+            state.data.meta.fetchedAt = formatNowIST();
+            state.data.meta.fetchedEpoch = Math.floor(Date.now() / 1000);
+            state.data.meta.source = `Live Browser NSE Scan (${updated} equities)`;
+            applyDataset(state.data, "Live NSE Synced");
+          }
+          return updated;
+        } catch (_) {
+          clearTimeout(timer);
+          return 0;
+        }
+      }
+
       async function autoSyncLiveData({ force = false, silent = false } = {}) {
         if (_syncInProgress) return;
         _syncInProgress = true;
@@ -1057,35 +1122,43 @@
         const dot = document.getElementById("syncDot");
         const txt = document.getElementById("syncStatusText");
         if (dot) dot.className = "w-2 h-2 rounded-full bg-[var(--warning)] animate-pulse shrink-0";
-        if (txt) txt.textContent = "Checking latest NSE data...";
+        if (txt) txt.textContent = "Fetching live NSE quotes...";
         if (btn) btn.disabled = true;
 
         try {
           let snapshotLoaded = false;
-          // 1. Try local auto-updating server (/api/market-data) first, then GitHub Raw (bypasses Pages cache!), then local ./market_data.json
+          let tvCount = 0;
+
+          // 1. Instant ~200ms direct browser TradingView Live NSE Scan (never blocks on raw.githubusercontent.com!)
+          if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+            tvCount = await liveTradingViewQuickScan();
+          }
+
+          // 2. Check Indian-ISP-safe snapshot mirrors (same-origin Pages -> jsDelivr -> raw.githubusercontent.com)
           const endpoints = [];
           if (window.location.protocol === "http:" || window.location.protocol === "https:") {
             if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
               endpoints.push(`/api/market-data${force ? "?force=1" : ""}`);
             } else {
-              endpoints.push(`${GITHUB_RAW_JSON}?t=${Date.now()}`);
               endpoints.push(`./market_data.json?t=${Date.now()}`);
+              endpoints.push(`${JSDELIVR_JSON}?t=${Date.now()}`);
+              endpoints.push(`${GITHUB_RAW_JSON}?t=${Date.now()}`);
             }
           }
 
           for (const url of endpoints) {
             try {
               const ctrl = new AbortController();
-              const timer = setTimeout(() => ctrl.abort(), force ? 20000 : 5000);
+              const timer = setTimeout(() => ctrl.abort(), url.includes("raw.githubusercontent.com") ? 3000 : (force ? 15000 : 4500));
               const resp = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
               clearTimeout(timer);
               if (resp.ok) {
                 const json = await resp.json();
                 if (json && Array.isArray(json.stocks) && json.stocks.length > 0) {
-                  // Only replace if newer than current in-memory data (or force)
                   const curEpoch = state.data?.meta?.fetchedEpoch || 0;
-                  if (force || (json.meta?.fetchedEpoch || 0) >= curEpoch) {
+                  if ((json.meta?.fetchedEpoch || 0) > curEpoch) {
                     applyDataset(json, url.includes("/api/") ? "Live Server" : "GitHub Synced");
+                    if (tvCount > 0) await liveTradingViewQuickScan();
                   }
                   snapshotLoaded = true;
                   break;
@@ -1094,13 +1167,14 @@
             } catch (_) {}
           }
 
-          // 2. Pull TRUE LIVE NSE OHLCV directly in browser (Moneycontrol CORS) when not on localhost live server
-          let liveBrowserOk = false;
+          // 3. Deep live OHLCV enrichment directly in browser (Moneycontrol CORS)
+          let liveBrowserOk = tvCount > 0;
           if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
-            liveBrowserOk = await liveBrowserSyncNSE({ silent });
+            const mcOk = await liveBrowserSyncNSE({ silent });
+            if (mcOk) liveBrowserOk = true;
           }
 
-          // 3. If user configured a Google Sheets Live CSV URL, overlay live GoogleFinance quotes automatically
+          // 4. If user configured a Google Sheets Live CSV URL, overlay live GoogleFinance quotes automatically
           let savedSheet = "";
           try { savedSheet = localStorage.getItem(STORAGE_GSHEET_URL) || ""; } catch (_) {}
           if (savedSheet) {
@@ -1118,6 +1192,7 @@
             showBanner(`Synced latest NSE snapshot (${state.data.meta.stockCount} stocks • ${state.data.meta.fetchedAt}).`);
           }
         } finally {
+          _lastAutoSyncMs = Date.now();
           if (btn) btn.disabled = false;
           _syncInProgress = false;
         }
@@ -3731,9 +3806,18 @@
           applyDataset(window.__EMBEDDED_NSE_DATA__, "Latest Snapshot");
         }
 
-        // 2. Auto-update whenever opened!
+        // 2. Auto-update whenever opened, focused, or restored from Safari/iPad bfcache!
         configureAutoRefresh();
         autoSyncLiveData({ force: false, silent: true });
+
+        const resumeLiveSync = () => {
+          if (Date.now() - _lastAutoSyncMs < 12000) return;
+          autoSyncLiveData({ force: false, silent: true });
+        };
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) resumeLiveSync(); });
+        window.addEventListener("pageshow", (e) => { if (e.persisted) autoSyncLiveData({ force: false, silent: true }); });
+        window.addEventListener("focus", resumeLiveSync);
+        window.addEventListener("online", () => autoSyncLiveData({ force: false, silent: true }));
       });
     })();
   </script>

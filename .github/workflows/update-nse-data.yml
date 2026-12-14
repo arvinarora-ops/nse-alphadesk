@@ -2,9 +2,8 @@ name: Auto-Update NSE 200 Dashboard Data
 
 on:
   schedule:
-    # Mon-Fri during NSE market hours & post-close: 10:15, 12:15, 14:15, 16:00 IST
-    - cron: "45 4,6,8 * * 1-5"
-    - cron: "30 10 * * 1-5"
+    # Mon-Fri hourly during NSE market hours & post-close (9:30 AM – 4:30 PM IST)
+    - cron: "0 4,5,6,7,8,9,10,11 * * 1-5"
   workflow_dispatch:
 
 permissions:

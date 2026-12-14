@@ -138,11 +138,12 @@
             <span id="syncSpinner">↻</span><span>Sync Now</span>
           </button>
 
-          <label title="Import fresh market_data.json snapshot"
+          <button id="btnDataSyncModal" type="button" title="Manual Sync via GitHub, JSON file, or Google Sheets"
             class="bg-[var(--sidebar)] border border-[var(--border)] hover:border-[var(--primary)] text-[var(--foreground)] font-medium px-2.5 py-1.5 rounded-lg cursor-pointer transition">
-            Import JSON
-            <input id="fileImportJson" type="file" accept=".json,application/json" class="hidden" />
-          </label>
+            Data / Sync
+          </button>
+          <input id="fileImportJson" type="file" accept=".json,application/json" class="hidden" />
+          <input id="fileImportCsv" type="file" accept=".csv,text/csv" class="hidden" />
         </div>
       </div>
 
@@ -170,6 +171,9 @@
 
   <!-- TRADINGVIEW INTERACTIVE CHART MODAL (WORKS EVEN INSIDE SANDBOXED PREVIEW IFRAMES) -->
   <div id="tvModal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 no-print"></div>
+
+  <!-- DATA SOURCES & MANUAL SYNC MODAL (GITHUB / JSON / GOOGLE SHEETS) -->
+  <div id="dataSyncModal" class="hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 no-print"></div>
 
   <!-- TRADINGVIEW LIGHTWEIGHT CHARTS (BUNDLED LOCALLY — ZERO EXTERNAL REQUESTS / ZERO ERR_FAILED) -->
   <script>/*!
@@ -485,52 +489,700 @@
           `${d.meta.stockCount} NSE 200 Equities + ${d.sectors.length} Sector Indices • Last Trading Session: ${d.meta.lastTradingDate} • Updated: ${d.meta.fetchedAt}`;
       }
 
+      const STORAGE_GSHEET_URL = "nse_alphadesk_gsheet_csv_v1";
+      const GITHUB_RAW_JSON = "https://raw.githubusercontent.com/arvinarora-ops/nse-alphadesk/main/market_data.json";
+      const GITHUB_WORKFLOW_URL = "https://github.com/arvinarora-ops/nse-alphadesk/actions/workflows/update-nse-data.yml";
+      let _syncInProgress = false;
+
+      function formatNowIST() {
+        try {
+          return new Date().toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            day: "2-digit", month: "short", year: "numeric",
+            hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true,
+          }) + " IST";
+        } catch (_) {
+          return new Date().toLocaleString() + " IST";
+        }
+      }
+
+      // ---------------- CLIENT-SIDE LIVE INDICATOR ENGINE (FOR DIRECT BROWSER NSE SYNC) ----------------
+      function jsEma(vals, p) {
+        if (!vals.length) return [];
+        const k = 2 / (p + 1), out = [vals[0]];
+        for (let i = 1; i < vals.length; i++) out.push(vals[i] * k + out[i - 1] * (1 - k));
+        return out;
+      }
+      function jsSma(vals, p) {
+        return vals.map((_, i) => {
+          const s = Math.max(0, i - p + 1);
+          let sum = 0;
+          for (let j = s; j <= i; j++) sum += vals[j];
+          return sum / (i - s + 1);
+        });
+      }
+      function jsRsi(closes, p = 14) {
+        const n = closes.length, out = new Array(n).fill(50);
+        if (n < p + 1) return out;
+        let g = 0, l = 0;
+        for (let i = 1; i <= p; i++) {
+          const d = closes[i] - closes[i - 1];
+          if (d > 0) g += d; else l -= d;
+        }
+        let ag = g / p, al = l / p;
+        out[p] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+        for (let i = p + 1; i < n; i++) {
+          const d = closes[i] - closes[i - 1];
+          ag = (ag * (p - 1) + (d > 0 ? d : 0)) / p;
+          al = (al * (p - 1) + (d < 0 ? -d : 0)) / p;
+          out[i] = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+        }
+        return out;
+      }
+      function jsStochRsi(rsiS, len = 14, kP = 3, dP = 3) {
+        const raw = rsiS.map((r, i) => {
+          let lo = Infinity, hi = -Infinity;
+          for (let j = Math.max(0, i - len + 1); j <= i; j++) {
+            if (rsiS[j] < lo) lo = rsiS[j];
+            if (rsiS[j] > hi) hi = rsiS[j];
+          }
+          return hi - lo <= 1e-9 ? 50 : ((r - lo) / (hi - lo)) * 100;
+        });
+        const kS = jsSma(raw, kP);
+        return [kS, jsSma(kS, dP)];
+      }
+      function jsMacd(closes) {
+        const e12 = jsEma(closes, 12), e26 = jsEma(closes, 26);
+        const line = e12.map((v, i) => v - e26[i]);
+        const sig = jsEma(line, 9);
+        const hist = line.map((v, i) => v - sig[i]);
+        return [line, sig, hist];
+      }
+      function jsAtr(highs, lows, closes, p = 14) {
+        const n = closes.length, tr = [highs[0] - lows[0]];
+        for (let i = 1; i < n; i++) {
+          tr.push(Math.max(highs[i] - lows[i], Math.abs(highs[i] - closes[i - 1]), Math.abs(lows[i] - closes[i - 1])));
+        }
+        const atr = new Array(n).fill(tr[0]);
+        if (n <= p) return atr;
+        let s = 0;
+        for (let i = 1; i <= p; i++) s += tr[i];
+        let a = s / p;
+        for (let i = 0; i <= p; i++) atr[i] = a;
+        for (let i = p + 1; i < n; i++) { a = (a * (p - 1) + tr[i]) / p; atr[i] = a; }
+        return atr;
+      }
+      function jsSupertrend(highs, lows, closes, p = 10, m = 3) {
+        const n = closes.length, atr = jsAtr(highs, lows, closes, p);
+        const fUb = new Array(n), fLb = new Array(n), st = new Array(n), dir = new Array(n).fill(1);
+        for (let i = 0; i < n; i++) {
+          const mid = (highs[i] + lows[i]) / 2;
+          const bUb = mid + m * atr[i], bLb = mid - m * atr[i];
+          if (i === 0) { fUb[0] = bUb; fLb[0] = bLb; st[0] = bLb; dir[0] = 1; continue; }
+          fUb[i] = (bUb < fUb[i - 1] || closes[i - 1] > fUb[i - 1]) ? bUb : fUb[i - 1];
+          fLb[i] = (bLb > fLb[i - 1] || closes[i - 1] < fLb[i - 1]) ? bLb : fLb[i - 1];
+          if (dir[i - 1] === -1) {
+            if (closes[i] > fUb[i]) { dir[i] = 1; st[i] = fLb[i]; } else { dir[i] = -1; st[i] = fUb[i]; }
+          } else {
+            if (closes[i] < fLb[i]) { dir[i] = -1; st[i] = fUb[i]; } else { dir[i] = 1; st[i] = fLb[i]; }
+          }
+        }
+        return [st, dir];
+      }
+      function jsRollingVwap(highs, lows, closes, vols, w = 20) {
+        return closes.map((_, i) => {
+          let pv = 0, vv = 0;
+          for (let j = Math.max(0, i - w + 1); j <= i; j++) {
+            const v = vols[j] > 0 ? vols[j] : 1;
+            pv += ((highs[j] + lows[j] + closes[j]) / 3) * v;
+            vv += v;
+          }
+          return vv > 0 ? pv / vv : closes[i];
+        });
+      }
+      function jsVwma(closes, vols, p = 10) {
+        return closes.map((_, i) => {
+          let cv = 0, vv = 0;
+          for (let j = Math.max(0, i - p + 1); j <= i; j++) {
+            const v = vols[j] > 0 ? vols[j] : 1;
+            cv += closes[j] * v;
+            vv += v;
+          }
+          return vv > 0 ? cv / vv : closes[i];
+        });
+      }
+
+      async function fetchMcBarsBrowser(symbol, isIndex = false, tf = "1D", days = 200) {
+        const now = Math.floor(Date.now() / 1000);
+        const frm = now - days * 86400;
+        const kind = isIndex ? "index" : "stock";
+        const url = `https://priceapi.moneycontrol.com/techCharts/indianMarket/${kind}/history?symbol=${encodeURIComponent(symbol)}&resolution=${encodeURIComponent(tf)}&from=${frm}&to=${now}&countback=220&currencyCode=INR`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 7000);
+        try {
+          const resp = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+          clearTimeout(timer);
+          if (!resp.ok) return null;
+          const d = await resp.json();
+          if (d.s !== "ok" || !Array.isArray(d.c) || d.c.length < 10) return null;
+          const out = [], seen = new Set();
+          for (let i = 0; i < d.t.length; i++) {
+            const tv = Number(d.t[i]), c = Number(d.c[i]);
+            const o = Number(d.o[i] ?? c), h = Number(d.h[i] ?? c), l = Number(d.l[i] ?? c), v = Math.max(0, Math.round(Number(d.v[i] ?? 0)));
+            if (!c || c <= 0 || seen.has(tv)) continue;
+            seen.add(tv);
+            out.push({ t: tv, o, h, l, c, v });
+          }
+          out.sort((a, b) => a.t - b.t);
+          return out;
+        } catch (_) {
+          clearTimeout(timer);
+          return null;
+        }
+      }
+
+      function computeFullBarsArray(rawBars) {
+        const highs = rawBars.map((b) => b.h), lows = rawBars.map((b) => b.l), closes = rawBars.map((b) => b.c), vols = rawBars.map((b) => b.v);
+        const ema20 = jsEma(closes, 20), ema50 = jsEma(closes, 50), vwap = jsRollingVwap(highs, lows, closes, vols, 20), vwma10 = jsVwma(closes, vols, 10);
+        const [st, stDir] = jsSupertrend(highs, lows, closes, 10, 3);
+        const rsi = jsRsi(closes, 14), [macd, macdSig, macdHist] = jsMacd(closes), [sk, sd] = jsStochRsi(rsi, 14, 3, 3);
+        const atr = jsAtr(highs, lows, closes, 14);
+        return { highs, lows, closes, vols, ema20, ema50, vwap, vwma10, st, stDir, rsi, macd, macdSig, macdHist, sk, sd, atr };
+      }
+
+      function recalcBreadthAndRanks(data) {
+        const stocks = data.stocks || [];
+        const total = stocks.length || 1;
+        const byMom = [...stocks].sort((a, b) => b.momentumScore - a.momentumScore);
+        byMom.forEach((s, idx) => { s.momentumRank = idx + 1; });
+
+        const adv = stocks.filter((s) => s.chg1d > 0).length;
+        const dec = stocks.filter((s) => s.chg1d < 0).length;
+        const a20 = stocks.filter((s) => s.price > s.ema20).length;
+        const a50 = stocks.filter((s) => s.price > s.ema50).length;
+        const a200 = stocks.filter((s) => s.price > s.ema200).length;
+        const bull = stocks.filter((s) => s.techSignal.includes("Bullish")).length;
+        const bear = stocks.filter((s) => s.techSignal.includes("Bearish")).length;
+        const pct50 = Number((a50 / total * 100).toFixed(1));
+        const n = data.nifty50;
+        let regime = "Selective / Rotational";
+        let regimeNote = "Index in consolidation or pullback; stick strictly to high-RS sector leaders and avoid laggards or unconfirmed breakouts.";
+        if (n.price > n.ema20 && pct50 >= 55) {
+          regime = "Risk-On Uptrend";
+          regimeNote = "Nifty 50 above 20 EMA with broad participation; favor breakout & momentum longs with disciplined stops.";
+        } else if (!(n.price > n.ema200 && pct50 >= 38)) {
+          regime = "Defensive / Risk-Off";
+          regimeNote = "Weak breadth and index pressure; reduce position sizing, tighten stops, and prioritize No-Trade discipline.";
+        }
+        data.breadth = {
+          advances: adv, declines: dec, unchanged: stocks.length - adv - dec,
+          pctAbove20: Number((a20 / total * 100).toFixed(1)),
+          pctAbove50: pct50,
+          pctAbove200: Number((a200 / total * 100).toFixed(1)),
+          bullishCount: bull, bearishCount: bear, neutralCount: stocks.length - bull - bear,
+          regime, regimeNote,
+        };
+      }
+
+      async function liveBrowserSyncNSE({ silent = false } = {}) {
+        if (!state.data || !state.data.stocks.length) return false;
+        const txt = document.getElementById("syncStatusText");
+        const dot = document.getElementById("syncDot");
+        if (dot) dot.className = "w-2 h-2 rounded-full bg-[var(--warning)] animate-pulse shrink-0";
+        if (txt) txt.textContent = "Syncing live NSE feed...";
+
+        // Probe Nifty 50 first to verify Moneycontrol CORS access from this browser
+        const niftyBars = await fetchMcBarsBrowser("in;NSX", true, "1D", 140);
+        if (!niftyBars || niftyBars.length < 22) return false;
+
+        const nCloses = niftyBars.map((b) => b.c);
+        const nLtp = nCloses[nCloses.length - 1], nPrev = nCloses[nCloses.length - 2];
+        const nRet = (lb) => nCloses.length > lb ? ((nLtp - nCloses[nCloses.length - 1 - lb]) / nCloses[nCloses.length - 1 - lb]) * 100 : 0;
+        const nEma20 = jsEma(nCloses, 20).pop(), nEma50 = jsEma(nCloses, 50).pop(), nRsi = jsRsi(nCloses, 14).pop();
+        state.data.nifty50.price = Number(nLtp.toFixed(2));
+        state.data.nifty50.chg1d = Number(((nLtp - nPrev) / nPrev * 100).toFixed(2));
+        state.data.nifty50.ret1w = Number(nRet(5).toFixed(2));
+        state.data.nifty50.ret1m = Number(nRet(21).toFixed(2));
+        state.data.nifty50.ret3m = Number(nRet(Math.min(63, nCloses.length - 1)).toFixed(2));
+        state.data.nifty50.ema20 = Number(nEma20.toFixed(2));
+        state.data.nifty50.ema50 = Number(nEma50.toFixed(2));
+        state.data.nifty50.rsi = Number(nRsi.toFixed(1));
+        state.data.nifty50.trend = (nLtp > nEma20 && nEma20 > nEma50) ? "Bullish" : (nLtp < nEma20 && nEma20 < nEma50) ? "Bearish" : "Neutral";
+
+        const lastDate = new Date((niftyBars[niftyBars.length - 1].t + 19800) * 1000).toISOString().slice(0, 10);
+        const stocks = state.data.stocks;
+        let updatedCount = 0;
+        const BATCH = 12;
+
+        for (let i = 0; i < stocks.length; i += BATCH) {
+          const slice = stocks.slice(i, i + BATCH);
+          if (txt) txt.textContent = `Live NSE Sync ${Math.min(i + BATCH, stocks.length)}/${stocks.length}...`;
+          const results = await Promise.all(slice.map((s) => fetchMcBarsBrowser(s.symbol, false, "1D", 140)));
+
+          slice.forEach((s, j) => {
+            const bars = results[j];
+            if (!bars || bars.length < 25) return;
+            const n = bars.length;
+            const ind = computeFullBarsArray(bars);
+            const ltp = ind.closes[n - 1], prev = ind.closes[n - 2];
+            const ret = (lb) => n > lb ? ((ltp - ind.closes[n - 1 - lb]) / ind.closes[n - 1 - lb]) * 100 : s.ret3m;
+            const chg1d = prev > 0 ? ((ltp - prev) / prev) * 100 : 0;
+            const ret1w = ret(5), ret1m = ret(21), ret3m = ret(Math.min(63, n - 1));
+
+            const volToday = ind.vols[n - 1];
+            const avg20 = ind.vols.slice(Math.max(0, n - 21), n - 1).reduce((a, b) => a + b, 0) / Math.min(20, n - 1) || 1;
+            const avg5 = ind.vols.slice(Math.max(0, n - 5)).reduce((a, b) => a + b, 0) / Math.min(5, n);
+            const rvol = volToday / avg20;
+            const volExp = avg5 / avg20;
+            const turnCr = (ltp * avg20) / 1e7;
+
+            const ema20 = ind.ema20[n - 1], ema50 = ind.ema50[n - 1], ema200 = s.ema200 || ema50;
+            const distEma20 = ema20 > 0 ? ((ltp - ema20) / ema20) * 100 : 0;
+            const emaAlign = (ltp > ema20 && ema20 > ema50 && ema50 > ema200) ? "Full Bullish" :
+              (ltp > ema20 && ltp > ema50) ? "Bullish" :
+              (ltp < ema20 && ema20 < ema50 && ema50 < ema200) ? "Full Bearish" :
+              (ltp < ema20 && ltp < ema50) ? "Bearish" : "Mixed";
+
+            const rsi = ind.rsi[n - 1], sk = ind.sk[n - 1], sd = ind.sd[n - 1];
+            const skP = ind.sk[n - 2] ?? sk, sdP = ind.sd[n - 2] ?? sd;
+            const stochState = (sk > sd && skP <= sdP) ? "Bullish Cross" : (sk < sd && skP >= sdP) ? "Bearish Cross" :
+              sk >= 80 ? "Overbought" : sk <= 20 ? "Oversold" : sk >= sd ? "Bullish" : "Bearish";
+            const macd = ind.macd[n - 1], macdSig = ind.macdSig[n - 1], macdHist = ind.macdHist[n - 1], macdHistP = ind.macdHist[n - 2] ?? 0;
+            const macdState = (macdHist > 0 && macdHistP <= 0) ? "Bullish Cross" : (macdHist < 0 && macdHistP >= 0) ? "Bearish Cross" :
+              macd > macdSig ? "Bullish" : "Bearish";
+
+            const vwap = ind.vwap[n - 1], vwma10 = ind.vwma10[n - 1], stVal = ind.st[n - 1], stDir = ind.stDir[n - 1] === 1 ? "Bullish" : "Bearish";
+            const atr = ind.atr[n - 1];
+            const p20H = Math.max(...ind.highs.slice(Math.max(0, n - 21), n - 1));
+            const p50H = Math.max(...ind.highs.slice(Math.max(0, n - 51), n - 1));
+            const p20L = Math.min(...ind.lows.slice(Math.max(0, n - 21), n - 1));
+            const distRes = p20H > 0 ? ((ltp - p20H) / p20H) * 100 : 0;
+
+            const barRng = Math.max(bars[n - 1].h - bars[n - 1].l, 0.01);
+            const uWick = ((bars[n - 1].h - Math.max(bars[n - 1].o, ltp)) / barRng) * 100;
+            const cPos = ((ltp - bars[n - 1].l) / barRng) * 100;
+
+            const fbFlags = [];
+            if (rvol < 1.2) fbFlags.push(`Low Volume (${rvol.toFixed(2)}x RVOL)`);
+            if (uWick > 35) fbFlags.push(`Upper Wick Rejection (${Math.round(uWick)}%)`);
+            if (rsi > 75) fbFlags.push(`Overbought RSI (${rsi.toFixed(1)})`);
+            if (distEma20 > 8) fbFlags.push(`Extended +${distEma20.toFixed(1)}% vs 20 EMA`);
+            if (stDir === "Bearish") fbFlags.push("Supertrend Bearish Conflict");
+            if (ltp < ema200) fbFlags.push("Below 200 EMA (Counter-Trend)");
+
+            const is50 = ltp > p50H, is20 = ltp > p20H;
+            const boStatus = (is50 && rvol >= 1.3 && stDir === "Bullish" && uWick <= 35) ? "50D Confirmed Breakout" :
+              (is20 && rvol >= 1.25 && stDir === "Bullish" && uWick <= 38) ? "20D Confirmed Breakout" :
+              (is20 || is50) ? "Unconfirmed Breakout" :
+              (distRes >= -3.5 && distRes <= 0 && ltp > ema20 && stDir === "Bullish") ? "Approaching Resistance" :
+              (ltp < p20L && stDir === "Bearish") ? "Breakdown" : "Consolidating";
+
+            let tPts = 0;
+            if (rsi >= 55 && rsi <= 74) tPts += 2; else if (rsi > 74) tPts += 1; else if (rsi <= 42) tPts -= 2;
+            tPts += macd > macdSig ? 2 : -2;
+            tPts += ltp > vwap ? 1.5 : -1.5;
+            tPts += emaAlign === "Full Bullish" ? 2.5 : emaAlign === "Bullish" ? 1.5 : emaAlign === "Full Bearish" ? -2.5 : emaAlign === "Bearish" ? -1.5 : 0;
+            tPts += stDir === "Bullish" ? 2 : -2;
+            const techSignal = tPts >= 6 ? "Strong Bullish" : tPts >= 2.5 ? "Bullish" : tPts <= -6 ? "Strong Bearish" : tPts <= -2.5 ? "Bearish" : "Neutral";
+
+            const rsN1m = ret1m - state.data.nifty50.ret1m;
+            const rsN3m = ret3m - state.data.nifty50.ret3m;
+            const rsNifty = rsN1m * 0.45 + rsN3m * 0.55;
+
+            s.price = Number(ltp.toFixed(2));
+            s.chg1d = Number(chg1d.toFixed(2));
+            s.ret1w = Number(ret1w.toFixed(2));
+            s.ret1m = Number(ret1m.toFixed(2));
+            s.ret3m = Number(ret3m.toFixed(2));
+            s.volume = volToday;
+            s.avgVol20 = Math.round(avg20);
+            s.rvol = Number(rvol.toFixed(2));
+            s.volExpansion = Number(volExp.toFixed(2));
+            s.turnoverCr = Number(turnCr.toFixed(1));
+            s.todayTurnoverCr = Number(((ltp * volToday) / 1e7).toFixed(1));
+            s.ema20 = Number(ema20.toFixed(2));
+            s.ema50 = Number(ema50.toFixed(2));
+            s.distEma20 = Number(distEma20.toFixed(2));
+            s.emaAlign = emaAlign;
+            s.rsi = Number(rsi.toFixed(1));
+            s.stochRsiK = Number(sk.toFixed(1));
+            s.stochRsiD = Number(sd.toFixed(1));
+            s.stochRsiState = stochState;
+            s.macd = Number(macd.toFixed(2));
+            s.macdSignal = Number(macdSig.toFixed(2));
+            s.macdHist = Number(macdHist.toFixed(2));
+            s.macdState = macdState;
+            s.vwap = Number(vwap.toFixed(2));
+            s.vwapPct = Number(((ltp - vwap) / (vwap || 1) * 100).toFixed(2));
+            s.vwma10 = Number(vwma10.toFixed(2));
+            s.vwmaPct = Number(((ltp - vwma10) / (vwma10 || 1) * 100).toFixed(2));
+            s.supertrend = Number(stVal.toFixed(2));
+            s.supertrendDir = stDir;
+            s.atr = Number(atr.toFixed(2));
+            s.atrPct = Number((atr / (ltp || 1) * 100).toFixed(2));
+            s.support1 = Number(p20L.toFixed(2));
+            s.resistance1 = Number(p20H.toFixed(2));
+            s.distResPct = Number(distRes.toFixed(2));
+            s.upperWickPct = Number(uWick.toFixed(1));
+            s.closePosPct = Number(cPos.toFixed(1));
+            s.boStatus = boStatus;
+            s.fbFlags = fbFlags;
+            s.fbRiskScore = Math.min(100, fbFlags.length * 22 + (uWick > 45 ? 15 : 0) + (rvol < 0.85 ? 15 : 0));
+            s.fbRiskLevel = s.fbRiskScore >= 55 ? "High" : s.fbRiskScore >= 28 ? "Medium" : "Low";
+            s.rsNifty = Number(rsNifty.toFixed(2));
+            s.rsNifty1m = Number(rsN1m.toFixed(2));
+            s.rsNifty3m = Number(rsN3m.toFixed(2));
+            s.techSignal = techSignal;
+
+            const startIdx = Math.max(0, n - 60);
+            s.history = bars.slice(startIdx).map((b, k) => {
+              const idx = startIdx + k;
+              const dtStr = new Date((b.t + 19800) * 1000).toISOString().slice(0, 10);
+              return [
+                dtStr, Number(b.o.toFixed(2)), Number(b.h.toFixed(2)), Number(b.l.toFixed(2)), Number(b.c.toFixed(2)), b.v,
+                Number(ind.ema20[idx].toFixed(2)), Number(ind.ema50[idx].toFixed(2)), Number(ind.vwap[idx].toFixed(2)),
+                Number(ind.st[idx].toFixed(2)), ind.stDir[idx], Number(ind.rsi[idx].toFixed(1)), Number(ind.macdHist[idx].toFixed(2)),
+                Number(ind.vwma10[idx].toFixed(2)), Number(ind.sk[idx].toFixed(1)), Number(ind.sd[idx].toFixed(1)),
+              ];
+            });
+            updatedCount++;
+          });
+        }
+
+        if (updatedCount === 0) return false;
+        recalcBreadthAndRanks(state.data);
+        state.data.meta.fetchedAt = formatNowIST();
+        state.data.meta.fetchedEpoch = Math.floor(Date.now() / 1000);
+        state.data.meta.lastTradingDate = lastDate;
+        state.data.meta.source = `Live Browser NSE Feed (${updatedCount} equities synced)`;
+        applyDataset(state.data, "Live NSE Synced");
+        if (!silent) showBanner(`Live NSE refresh complete: ${updatedCount}/${stocks.length} stocks + Nifty 50 updated at ${state.data.meta.fetchedAt}.`);
+        return true;
+      }
+
+      // ---------------- GOOGLE SHEETS CSV LIVE SYNC ----------------
+      function parseCsvLines(text) {
+        return text.trim().split(/\r?\n/).map((line) => {
+          const cols = [];
+          let cur = "", inQ = false;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (ch === '"') { inQ = !inQ; }
+            else if (ch === "," && !inQ) { cols.push(cur.trim()); cur = ""; }
+            else cur += ch;
+          }
+          cols.push(cur.trim());
+          return cols;
+        });
+      }
+
+      function applyCsvQuotes(csvText, sourceLabel = "Google Sheets") {
+        if (!state.data || !state.data.stocks.length) return 0;
+        const rows = parseCsvLines(csvText);
+        if (rows.length < 2) return 0;
+        const hdr = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9%]/g, ""));
+        const iSym = hdr.findIndex((h) => h.includes("sym") || h.includes("ticker") || h === "stock");
+        const iPx = hdr.findIndex((h) => h.includes("price") || h === "ltp" || h === "close" || h === "cmp");
+        const iChg = hdr.findIndex((h) => h.includes("changepct") || h.includes("chg%") || h.includes("chg1d") || h === "change");
+        const iVol = hdr.findIndex((h) => h.includes("vol"));
+        if (iSym < 0 || iPx < 0) return 0;
+
+        const map = new Map(state.data.stocks.map((s) => [s.symbol.toUpperCase(), s]));
+        let count = 0;
+        for (let r = 1; r < rows.length; r++) {
+          const cols = rows[r];
+          const sym = String(cols[iSym] || "").replace(/^NSE:/i, "").replace(/\.NS$/i, "").trim().toUpperCase();
+          const px = parseFloat(String(cols[iPx] || "").replace(/[^0-9.\-]/g, ""));
+          if (!sym || Number.isNaN(px) || px <= 0) continue;
+          const s = map.get(sym);
+          if (!s) continue;
+          s.price = Number(px.toFixed(2));
+          if (iChg >= 0) {
+            const ch = parseFloat(String(cols[iChg] || "").replace(/[^0-9.\-]/g, ""));
+            if (!Number.isNaN(ch)) s.chg1d = Number(ch.toFixed(2));
+          }
+          if (iVol >= 0) {
+            const v = parseInt(String(cols[iVol] || "").replace(/[^0-9]/g, ""), 10);
+            if (!Number.isNaN(v) && v > 0) {
+              s.volume = v;
+              if (s.avgVol20 > 0) s.rvol = Number((v / s.avgVol20).toFixed(2));
+              s.todayTurnoverCr = Number(((px * v) / 1e7).toFixed(1));
+            }
+          }
+          if (s.ema20 > 0) s.distEma20 = Number(((px - s.ema20) / s.ema20 * 100).toFixed(2));
+          if (s.vwap > 0) s.vwapPct = Number(((px - s.vwap) / s.vwap * 100).toFixed(2));
+          if ((s.vwma10 || s.vwma20) > 0) {
+            const vw = s.vwma10 || s.vwma20;
+            s.vwmaPct = Number(((px - vw) / vw * 100).toFixed(2));
+          }
+          if (s.resistance1 > 0) s.distResPct = Number(((px - s.resistance1) / s.resistance1 * 100).toFixed(2));
+          count++;
+        }
+        if (count > 0) {
+          recalcBreadthAndRanks(state.data);
+          state.data.meta.fetchedAt = formatNowIST();
+          state.data.meta.fetchedEpoch = Math.floor(Date.now() / 1000);
+          applyDataset(state.data, sourceLabel);
+        }
+        return count;
+      }
+
+      async function syncGoogleSheetCsv(url, { silent = false } = {}) {
+        if (!url) return 0;
+        // Convert regular Google Sheet edit link to CSV export link automatically if needed
+        let csvUrl = url.trim();
+        const m = csvUrl.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+        if (m && !csvUrl.includes("output=csv") && !csvUrl.includes("format=csv")) {
+          csvUrl = `https://docs.google.com/spreadsheets/d/${m[1]}/export?format=csv`;
+        }
+        const sep = csvUrl.includes("?") ? "&" : "?";
+        try {
+          const resp = await fetch(`${csvUrl}${sep}t=${Date.now()}`, { cache: "no-store" });
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          const text = await resp.text();
+          const n = applyCsvQuotes(text, "Google Sheets Live");
+          if (n > 0 && !silent) showBanner(`Synced ${n} live NSE quotes from Google Sheets (${formatNowIST()}).`);
+          return n;
+        } catch (err) {
+          if (!silent) showBanner("Google Sheets sync failed: ensure the sheet is published to web as CSV (File → Share → Publish to web → CSV). Error: " + err.message);
+          return 0;
+        }
+      }
+
+      function downloadGoogleSheetsTemplate() {
+        const syms = (state.data?.stocks || []).map((s) => s.symbol).sort();
+        const lines = ["Symbol,Price,ChangePct,Volume,High,Low"];
+        syms.forEach((sym, i) => {
+          const row = i + 2;
+          lines.push(
+            `${sym},=IFERROR(GOOGLEFINANCE("NSE:"&A${row},"price"),""),=IFERROR(GOOGLEFINANCE("NSE:"&A${row},"changepct"),""),=IFERROR(GOOGLEFINANCE("NSE:"&A${row},"volume"),""),=IFERROR(GOOGLEFINANCE("NSE:"&A${row},"high"),""),=IFERROR(GOOGLEFINANCE("NSE:"&A${row},"low"),"")`
+          );
+        });
+        const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "NSE_AlphaDesk_GoogleFinance_Template.csv";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+
+      function downloadCurrentJson() {
+        if (!state.data) return;
+        const blob = new Blob([JSON.stringify(state.data)], { type: "application/json;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "market_data.json";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+
+      function closeDataSyncModal() {
+        const m = document.getElementById("dataSyncModal");
+        if (!m) return;
+        m.classList.add("hidden");
+        m.innerHTML = "";
+      }
+
+      function openDataSyncModal() {
+        const m = document.getElementById("dataSyncModal");
+        if (!m) return;
+        let savedSheet = "";
+        try { savedSheet = localStorage.getItem(STORAGE_GSHEET_URL) || ""; } catch (_) {}
+        const d = state.data;
+
+        m.classList.remove("hidden");
+        m.innerHTML = `
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl w-full max-w-[760px] max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold">Live Data Auto-Updater &amp; Manual Sync Hub</h3>
+                <p class="text-xs text-[var(--muted-foreground)]">Current snapshot: ${d ? `${d.meta.stockCount} stocks · ${d.meta.fetchedAt}` : "Loading..."}</p>
+              </div>
+              <button type="button" id="btnCloseDataSync" class="px-2.5 py-1 rounded-lg border border-[var(--border)] hover:border-[var(--error)] hover:text-[var(--error)] font-bold cursor-pointer">✕</button>
+            </div>
+
+            <div class="p-4 space-y-3.5 text-xs">
+              <!-- LIVE BROWSER DIRECT REFRESH -->
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-xl p-3.5 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="font-bold text-[var(--primary)]">Auto-Update: Direct Live NSE Browser Feed</div>
+                  <button type="button" id="btnForceBrowserLive" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer hover:opacity-90">↻ Refresh Live NSE Now</button>
+                </div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">
+                  Whenever you open this dashboard in Chrome/Safari/Edge, it automatically pulls the latest full snapshot from GitHub Raw and then streams live NSE daily candles &amp; volume directly from Moneycontrol to recalculate prices, VWMA 10, RSI, Stochastic RSI, Supertrend &amp; Breakouts.
+                </p>
+              </div>
+
+              <!-- METHOD 1: GITHUB ACTIONS -->
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-xl p-3.5 space-y-2">
+                <div class="font-bold">Method 1 — Manual Refresh via GitHub Actions (Full Fundamentals + OHLCV)</div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">
+                  Refreshes all 136 NSE stocks, 11 sector indices, and latest quarterly fundamentals on GitHub's servers (~30 sec) and publishes directly to GitHub Pages.
+                </p>
+                <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                  <a href="${GITHUB_WORKFLOW_URL}" target="_blank" rel="noopener noreferrer"
+                    class="px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] text-[var(--foreground)] font-semibold no-underline">
+                    Open GitHub Actions → Run Workflow ↗
+                  </a>
+                  <button type="button" id="btnPullGitHubRaw"
+                    class="px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-medium cursor-pointer">
+                    Pull Latest GitHub Snapshot Now
+                  </button>
+                </div>
+              </div>
+
+              <!-- METHOD 2: JSON FILE -->
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-xl p-3.5 space-y-2">
+                <div class="font-bold">Method 2 — Manual Update via JSON File (<code>market_data.json</code>)</div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">
+                  Load a freshly generated <code>market_data.json</code> (from running <code>python3 fetch_nse_data.py</code> locally) or export the current live-synced dataset to upload to GitHub.
+                </p>
+                <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button type="button" id="btnModalUploadJson"
+                    class="px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-semibold cursor-pointer">
+                    Upload market_data.json
+                  </button>
+                  <button type="button" id="btnModalDownloadJson"
+                    class="px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-medium cursor-pointer">
+                    Download Current market_data.json
+                  </button>
+                </div>
+              </div>
+
+              <!-- METHOD 3: GOOGLE SHEETS -->
+              <div class="bg-[var(--sidebar)] border border-[var(--card-border)] rounded-xl p-3.5 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="font-bold">Method 3 — Live &amp; Manual Sync via Google Sheets (<code>=GOOGLEFINANCE</code>)</div>
+                  <button type="button" id="btnDlSheetTemplate"
+                    class="px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-semibold cursor-pointer">
+                    ↓ Download Google Sheets Template (.csv)
+                  </button>
+                </div>
+                <ol class="list-decimal pl-4 space-y-1 text-[var(--muted-foreground)]">
+                  <li>Download the template CSV above and import it into Google Sheets (<strong>File → Import → Upload</strong>) — all 136 <code>=GOOGLEFINANCE("NSE:...")</code> formulas auto-populate live prices.</li>
+                  <li>In Google Sheets, click <strong>File → Share → Publish to web</strong> → choose <strong>Comma-separated values (.csv)</strong> → copy the link and paste below (auto-syncs every time you open the dashboard!).</li>
+                  <li>Or download as CSV from Google Sheets and upload manually using the button below.</li>
+                </ol>
+                <div class="flex flex-wrap items-center gap-2">
+                  <input id="inGsheetUrl" type="url" value="${esc(savedSheet)}" placeholder="Paste published Google Sheet CSV URL here..."
+                    class="flex-1 min-w-[220px] bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5 text-xs outline-none" />
+                  <button type="button" id="btnSaveGsheet"
+                    class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer">
+                    Save &amp; Sync Sheet
+                  </button>
+                  <button type="button" id="btnUploadCsv"
+                    class="px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-medium cursor-pointer">
+                    Upload CSV
+                  </button>
+                  ${savedSheet ? `<button type="button" id="btnClearGsheet" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)] cursor-pointer">Clear</button>` : ""}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("btnCloseDataSync").onclick = closeDataSyncModal;
+        m.onclick = (ev) => { if (ev.target === m) closeDataSyncModal(); };
+        document.getElementById("btnForceBrowserLive").onclick = () => { closeDataSyncModal(); autoSyncLiveData({ force: true, silent: false }); };
+        document.getElementById("btnPullGitHubRaw").onclick = async () => {
+          closeDataSyncModal();
+          try {
+            const r = await fetch(`${GITHUB_RAW_JSON}?t=${Date.now()}`, { cache: "no-store" });
+            if (r.ok) {
+              const j = await r.json();
+              if (applyDataset(j, "GitHub Latest")) showBanner(`Pulled latest GitHub snapshot (${j.meta.stockCount} stocks • ${j.meta.fetchedAt}).`);
+            }
+          } catch (e) { showBanner("Failed to pull GitHub snapshot: " + e.message); }
+        };
+        document.getElementById("btnModalUploadJson").onclick = () => { closeDataSyncModal(); document.getElementById("fileImportJson").click(); };
+        document.getElementById("btnModalDownloadJson").onclick = downloadCurrentJson;
+        document.getElementById("btnDlSheetTemplate").onclick = downloadGoogleSheetsTemplate;
+        document.getElementById("btnUploadCsv").onclick = () => { closeDataSyncModal(); document.getElementById("fileImportCsv").click(); };
+        document.getElementById("btnSaveGsheet").onclick = async () => {
+          const url = document.getElementById("inGsheetUrl").value.trim();
+          if (!url) return;
+          try { localStorage.setItem(STORAGE_GSHEET_URL, url); } catch (_) {}
+          closeDataSyncModal();
+          await syncGoogleSheetCsv(url, { silent: false });
+        };
+        const clr = document.getElementById("btnClearGsheet");
+        if (clr) clr.onclick = () => {
+          try { localStorage.removeItem(STORAGE_GSHEET_URL); } catch (_) {}
+          openDataSyncModal();
+        };
+      }
+
       async function autoSyncLiveData({ force = false, silent = false } = {}) {
+        if (_syncInProgress) return;
+        _syncInProgress = true;
         const btn = document.getElementById("btnSyncNow");
         const dot = document.getElementById("syncDot");
         const txt = document.getElementById("syncStatusText");
         if (dot) dot.className = "w-2 h-2 rounded-full bg-[var(--warning)] animate-pulse shrink-0";
-        if (txt && !silent) txt.textContent = "Fetching live NSE feed...";
+        if (txt) txt.textContent = "Checking latest NSE data...";
         if (btn) btn.disabled = true;
 
-        // Candidate endpoints when served via local server.py (relative /api/market-data or localhost:8765)
-        const endpoints = [];
-        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
-          endpoints.push(`/api/market-data${force ? "?force=1" : ""}`);
-          endpoints.push(`./market_data.json?t=${Date.now()}`);
-        }
-
-        let updated = false;
-        for (const url of endpoints) {
-          try {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), force ? 25000 : 3500);
-            const resp = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
-            clearTimeout(timer);
-            if (resp.ok) {
-              const json = await resp.json();
-              if (json && Array.isArray(json.stocks) && json.stocks.length > 0) {
-                applyDataset(json, "Live Auto-Synced");
-                if (!silent) showBanner(`Live NSE data refreshed (${json.meta.stockCount} stocks • ${json.meta.fetchedAt}).`);
-                updated = true;
-                break;
-              }
+        try {
+          let snapshotLoaded = false;
+          // 1. Try local auto-updating server (/api/market-data) first, then GitHub Raw (bypasses Pages cache!), then local ./market_data.json
+          const endpoints = [];
+          if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+            if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
+              endpoints.push(`/api/market-data${force ? "?force=1" : ""}`);
+            } else {
+              endpoints.push(`${GITHUB_RAW_JSON}?t=${Date.now()}`);
+              endpoints.push(`./market_data.json?t=${Date.now()}`);
             }
-          } catch (_) {
-            // Expected in sandboxed standalone HTML artifact where external/localhost fetch is blocked by CSP
           }
-        }
 
-        if (!updated && state.data) {
-          updateHeader("Snapshot Active");
-          if (!silent) {
-            showBanner(
-              `Running in standalone mode with latest embedded NSE snapshot (${state.data.meta.fetchedAt}). ` +
-              `For continuous live auto-sync on open, run "python3 server.py" in /home/antigravity/nse-trading-dashboard/ or click "Import JSON".`
-            );
+          for (const url of endpoints) {
+            try {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), force ? 20000 : 5000);
+              const resp = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+              clearTimeout(timer);
+              if (resp.ok) {
+                const json = await resp.json();
+                if (json && Array.isArray(json.stocks) && json.stocks.length > 0) {
+                  // Only replace if newer than current in-memory data (or force)
+                  const curEpoch = state.data?.meta?.fetchedEpoch || 0;
+                  if (force || (json.meta?.fetchedEpoch || 0) >= curEpoch) {
+                    applyDataset(json, url.includes("/api/") ? "Live Server" : "GitHub Synced");
+                  }
+                  snapshotLoaded = true;
+                  break;
+                }
+              }
+            } catch (_) {}
           }
+
+          // 2. Pull TRUE LIVE NSE OHLCV directly in browser (Moneycontrol CORS) when not on localhost live server
+          let liveBrowserOk = false;
+          if (window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+            liveBrowserOk = await liveBrowserSyncNSE({ silent });
+          }
+
+          // 3. If user configured a Google Sheets Live CSV URL, overlay live GoogleFinance quotes automatically
+          let savedSheet = "";
+          try { savedSheet = localStorage.getItem(STORAGE_GSHEET_URL) || ""; } catch (_) {}
+          if (savedSheet) {
+            await syncGoogleSheetCsv(savedSheet, { silent });
+          }
+
+          if (!liveBrowserOk && !snapshotLoaded && state.data) {
+            updateHeader("Snapshot Active");
+            if (!silent) {
+              showBanner(
+                `Using latest snapshot (${state.data.meta.fetchedAt}). Click "Data / Sync" to update via GitHub Actions, JSON file, or Google Sheets.`
+              );
+            }
+          } else if (snapshotLoaded && !liveBrowserOk && !silent && state.data) {
+            showBanner(`Synced latest NSE snapshot (${state.data.meta.stockCount} stocks • ${state.data.meta.fetchedAt}).`);
+          }
+        } finally {
+          if (btn) btn.disabled = false;
+          _syncInProgress = false;
         }
-        if (btn) btn.disabled = false;
       }
 
       function configureAutoRefresh() {
@@ -2692,7 +3344,8 @@
       async function loadTvBars(sym, tf) {
         const key = `${sym}_${tf}`;
         if (tvModalState.barsCache[key]) return { bars: tvModalState.barsCache[key], live: true };
-        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+        // 1. Try local server /api/chart first when on localhost
+        if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
           try {
             const ctrl = new AbortController();
             const t = setTimeout(() => ctrl.abort(), 5000);
@@ -2707,6 +3360,24 @@
             }
           } catch (_) {}
         }
+        // 2. Direct live Moneycontrol CORS fetch in browser (works on GitHub Pages for 15m, 1H, 1D, 1W!)
+        try {
+          const daysMap = { "15": 14, "60": 45, "1D": 365, "1W": 1000 };
+          const rawBars = await fetchMcBarsBrowser(sym, false, tf, daysMap[tf] || 365);
+          if (rawBars && rawBars.length >= 10) {
+            const ind = computeFullBarsArray(rawBars);
+            const out = rawBars.map((b, i) => [
+              b.t + 19800,
+              Number(b.o.toFixed(2)), Number(b.h.toFixed(2)), Number(b.l.toFixed(2)), Number(b.c.toFixed(2)), b.v,
+              Number(ind.ema20[i].toFixed(2)), Number(ind.ema50[i].toFixed(2)), Number(ind.vwap[i].toFixed(2)),
+              Number(ind.st[i].toFixed(2)), ind.stDir[i], Number(ind.rsi[i].toFixed(1)), Number(ind.macdHist[i].toFixed(2)),
+              Number(ind.vwma10[i].toFixed(2)), Number(ind.sk[i].toFixed(1)), Number(ind.sd[i].toFixed(1)),
+            ]);
+            tvModalState.barsCache[key] = out;
+            return { bars: out, live: true };
+          }
+        } catch (_) {}
+        // 3. Offline fallback to embedded snapshot bars
         const s = getStock(sym);
         const daily = s ? parseEmbeddedBarsToUnix(s) : [];
         if (tf === "1W") return { bars: resampleWeeklyBars(daily), live: false, actualTf: "1W" };
@@ -3071,7 +3742,12 @@
         loadLocalPrefs();
 
         document.getElementById("btnSyncNow").onclick = () => autoSyncLiveData({ force: true, silent: false });
+        document.getElementById("btnDataSyncModal").onclick = openDataSyncModal;
         document.getElementById("autoRefreshSelect").onchange = configureAutoRefresh;
+
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") closeDataSyncModal();
+        });
 
         document.getElementById("fileImportJson").onchange = (e) => {
           const file = e.target.files && e.target.files[0];
@@ -3085,6 +3761,22 @@
               }
             } catch (err) {
               showBanner("Failed to parse JSON file: " + err.message);
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = "";
+        };
+
+        document.getElementById("fileImportCsv").onchange = (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const count = applyCsvQuotes(reader.result, "Uploaded CSV");
+            if (count > 0) {
+              showBanner(`Updated live prices for ${count} NSE stocks from ${file.name} (${formatNowIST()}).`);
+            } else {
+              showBanner("Could not find Symbol & Price columns in CSV. Download the Google Sheets Template from Data / Sync for the exact format.");
             }
           };
           reader.readAsText(file);

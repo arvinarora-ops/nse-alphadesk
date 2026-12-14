@@ -376,9 +376,116 @@
         </div>`;
       }
 
+      function fmtVol(v) {
+        const n = Number(v) || 0;
+        const abs = Math.abs(n);
+        const sign = n < 0 ? "-" : "";
+        if (abs >= 1e7) return `${sign}${(abs / 1e7).toFixed(2)} Cr`;
+        if (abs >= 1e5) return `${sign}${(abs / 1e5).toFixed(1)} L`;
+        if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)} K`;
+        return `${sign}${Math.round(abs)}`;
+      }
+
+      function ensureOrderFlow(s) {
+        if (!s) return;
+        const vol = Math.max(0, Math.round(Number(s.volume) || 0));
+        s.volume = vol;
+        if (typeof s.buyVol === "number" && typeof s.sellVol === "number" && (s.buyVol + s.sellVol) > 0 && Math.abs((s.buyVol + s.sellVol) - vol) <= Math.max(5, vol * 0.02)) {
+          s.netDelta = s.buyVol - s.sellVol;
+          s.buyerPct = Number(((s.buyVol / (s.buyVol + s.sellVol)) * 100).toFixed(1));
+          s.sellerPct = Number((100 - s.buyerPct).toFixed(1));
+          return;
+        }
+        const clv = typeof s.closePosPct === "number" ? Math.max(0, Math.min(1, s.closePosPct / 100)) : 0.5;
+        const dir = (Number(s.chg1d) || 0) >= 0 ? 1 : 0;
+        const buyFrac = Math.max(0.08, Math.min(0.92, 0.72 * clv + 0.28 * dir));
+        const bv = Math.round(vol * buyFrac);
+        const sv = Math.max(0, vol - bv);
+        s.buyVol = bv;
+        s.sellVol = sv;
+        s.netDelta = bv - sv;
+        s.buyerPct = vol > 0 ? Number(((bv / vol) * 100).toFixed(1)) : 50.0;
+        s.sellerPct = Number((100 - s.buyerPct).toFixed(1));
+      }
+
+      function renderVolumeCell(s) {
+        ensureOrderFlow(s);
+        return `<td class="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+          <div class="font-semibold text-[var(--foreground)]">${fmtVol(s.volume)}</div>
+          <div class="text-[11px] ${s.rvol >= 1.5 ? "text-[var(--success)] font-semibold" : "text-[var(--muted-foreground)]"}">RVOL ${fmtNum(s.rvol, 2)}x</div>
+        </td>`;
+      }
+
+      function renderBuySellVolCell(s) {
+        ensureOrderFlow(s);
+        const dCls = s.netDelta >= 0 ? "text-[var(--success)]" : "text-[var(--error)]";
+        const dSign = s.netDelta > 0 ? "+" : "";
+        return `<td class="px-3 py-2.5 tabular-nums whitespace-nowrap">
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-[var(--success)] font-semibold">B: ${fmtVol(s.buyVol)}</span>
+            <span class="text-[var(--error)] font-semibold">S: ${fmtVol(s.sellVol)}</span>
+          </div>
+          <div class="text-[11px] font-bold ${dCls}">Δ ${dSign}${fmtVol(s.netDelta)}</div>
+        </td>`;
+      }
+
+      function renderBuySellPctCell(s) {
+        ensureOrderFlow(s);
+        const bp = Number(s.buyerPct || 50);
+        const sp = Number(s.sellerPct || 50);
+        const bias = bp >= 60 ? "STRONG BUY" : bp >= 53 ? "BUYERS EDGE" : bp <= 40 ? "STRONG SELL" : bp <= 47 ? "SELLERS EDGE" : "BALANCED";
+        const bCls = bp >= 53 ? "text-[var(--success)]" : bp <= 47 ? "text-[var(--error)]" : "text-[var(--muted-foreground)]";
+        return `<td class="px-3 py-2.5 tabular-nums whitespace-nowrap min-w-[132px]">
+          <div class="flex items-center justify-between gap-2 text-[11px] font-bold mb-1">
+            <span class="text-[var(--success)]">${bp.toFixed(1)}% B</span>
+            <span class="text-[var(--error)]">${sp.toFixed(1)}% S</span>
+          </div>
+          <div class="relative h-1.5 w-full rounded-full overflow-hidden bg-[var(--error)]">
+            <div class="h-full bg-[var(--success)]" style="width:${bp}%"></div>
+            <div class="absolute top-0 bottom-0 left-1/2 w-px bg-[var(--background)]"></div>
+          </div>
+          <div class="text-[10px] font-semibold mt-0.5 ${bCls}">${bias}</div>
+        </td>`;
+      }
+
+      function renderAggregateFlowStrip(rows) {
+        const list = rows || [];
+        let totVol = 0, totBuy = 0, totSell = 0;
+        for (const s of list) {
+          ensureOrderFlow(s);
+          totVol += s.volume;
+          totBuy += s.buyVol;
+          totSell += s.sellVol;
+        }
+        const net = totBuy - totSell;
+        const bp = totVol > 0 ? (totBuy / totVol) * 100 : 50;
+        const sp = 100 - bp;
+        const fetchedAt = state.data?.meta?.fetchedAt || "--";
+        return `
+          <div class="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--sidebar)] flex flex-wrap items-center justify-between gap-3 text-xs tabular-nums">
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
+              <span class="font-semibold text-[var(--muted-foreground)]">Cumulative Flow (${list.length} stocks till ${esc(fetchedAt)}):</span>
+              <span>Total Vol: <strong class="text-[var(--foreground)]">${fmtVol(totVol)}</strong></span>
+              <span>Buy Vol: <strong class="text-[var(--success)]">${fmtVol(totBuy)}</strong></span>
+              <span>Sell Vol: <strong class="text-[var(--error)]">${fmtVol(totSell)}</strong></span>
+              <span>Net Δ: <strong class="${net >= 0 ? "text-[var(--success)]" : "text-[var(--error)]"}">${net >= 0 ? "+" : ""}${fmtVol(net)}</strong></span>
+            </div>
+            <div class="flex items-center gap-2.5 min-w-[205px]">
+              <span class="font-bold text-[var(--success)]">${bp.toFixed(1)}% Buy</span>
+              <div class="relative flex-1 h-2 rounded-full overflow-hidden bg-[var(--error)] min-w-[80px]">
+                <div class="h-full bg-[var(--success)]" style="width:${bp.toFixed(1)}%"></div>
+                <div class="absolute top-0 bottom-0 left-1/2 w-px bg-[var(--background)]"></div>
+              </div>
+              <span class="font-bold text-[var(--error)]">${sp.toFixed(1)}% Sell</span>
+            </div>
+          </div>
+        `;
+      }
+
       // ---------------- DATA LOADING & AUTO-UPDATER ----------------
       function applyDataset(payload, sourceLabel) {
         if (!payload || !Array.isArray(payload.stocks) || !payload.stocks.length) return false;
+        payload.stocks.forEach(ensureOrderFlow);
         state.data = payload;
 
         // Seed shortlist with top 5 strong/opportunity stocks on very first visit
@@ -733,6 +840,13 @@
             s.ret1m = Number(ret1m.toFixed(2));
             s.ret3m = Number(ret3m.toFixed(2));
             s.volume = volToday;
+            const mcDir = ltp >= bars[n - 1].o ? 1 : 0;
+            const mcBuyFrac = Math.max(0.08, Math.min(0.92, 0.72 * (cPos / 100) + 0.28 * mcDir));
+            s.buyVol = Math.round(volToday * mcBuyFrac);
+            s.sellVol = Math.max(0, volToday - s.buyVol);
+            s.netDelta = s.buyVol - s.sellVol;
+            s.buyerPct = volToday > 0 ? Number(((s.buyVol / volToday) * 100).toFixed(1)) : 50.0;
+            s.sellerPct = Number((100 - s.buyerPct).toFixed(1));
             s.avgVol20 = Math.round(avg20);
             s.rvol = Number(rvol.toFixed(2));
             s.volExpansion = Number(volExp.toFixed(2));
@@ -1057,7 +1171,10 @@
         if (!state.data || !Array.isArray(state.data.stocks) || !state.data.stocks.length) return 0;
         const stocks = state.data.stocks;
         const tickers = ["NSE:NIFTY", ...stocks.map((s) => `NSE:${s.symbol}`)];
-        const cols = ["close", "change", "volume", "RSI", "EMA20", "EMA50", "EMA200", "relative_volume_10d_calc"];
+        const cols = [
+          "close", "open", "high", "low", "change", "volume", "RSI", "EMA20", "EMA50", "EMA200",
+          "relative_volume_10d_calc", "VWAP", "ChaikinMoneyFlow|15", "MoneyFlow|15"
+        ];
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 7000);
         try {
@@ -1098,6 +1215,24 @@
             if (typeof tv.EMA200 === "number") s.ema200 = Number(tv.EMA200.toFixed(2));
             if (typeof tv.relative_volume_10d_calc === "number" && tv.relative_volume_10d_calc > 0) {
               s.rvol = Number(tv.relative_volume_10d_calc.toFixed(2));
+            }
+            if (s.volume > 0) {
+              const hi = typeof tv.high === "number" ? tv.high : tv.close;
+              const lo = typeof tv.low === "number" ? tv.low : tv.close;
+              const op = typeof tv.open === "number" ? tv.open : tv.close;
+              const rng = hi - lo;
+              const clv = rng > 1e-6 ? (tv.close - lo) / rng : 0.5;
+              const dir = tv.close >= op ? 1 : 0;
+              const cmfSig = typeof tv["ChaikinMoneyFlow|15"] === "number" ? Math.max(0, Math.min(1, (tv["ChaikinMoneyFlow|15"] + 1) / 2)) : clv;
+              const mfiSig = typeof tv["MoneyFlow|15"] === "number" ? Math.max(0, Math.min(1, tv["MoneyFlow|15"] / 100)) : clv;
+              const vwapSig = (typeof tv.VWAP === "number" && tv.VWAP > 0) ? (tv.close >= tv.VWAP ? 0.62 : 0.38) : 0.5;
+              const bf = Math.max(0.08, Math.min(0.92, 0.42 * clv + 0.16 * dir + 0.16 * cmfSig + 0.14 * mfiSig + 0.12 * vwapSig));
+              s.buyVol = Math.round(s.volume * bf);
+              s.sellVol = Math.max(0, s.volume - s.buyVol);
+              s.netDelta = s.buyVol - s.sellVol;
+              s.buyerPct = Number(((s.buyVol / s.volume) * 100).toFixed(1));
+              s.sellerPct = Number((100 - s.buyerPct).toFixed(1));
+              s.closePosPct = Number((clv * 100).toFixed(1));
             }
             updated++;
           }
@@ -1326,6 +1461,8 @@
               <span class="text-[var(--muted-foreground)] tabular-nums">Showing <strong>${sorted.length}</strong> of ${stocks.length}</span>
             </div>
 
+            ${renderAggregateFlowStrip(sorted)}
+
             <div class="overflow-x-auto max-h-[600px]">
               <table class="data-table w-full border-collapse text-xs">
                 <thead>
@@ -1334,8 +1471,10 @@
                     ${thSort("LTP", "price", "scanner", "sortKey", "sortDir", "right")}
                     ${thSort("1D %", "chg1d", "scanner", "sortKey", "sortDir", "right")}
                     ${thSort("1M %", "ret1m", "scanner", "sortKey", "sortDir", "right")}
+                    ${thSort("Volume", "volume", "scanner", "sortKey", "sortDir", "right")}
+                    ${thSort("Buy / Sell Vol", "netDelta", "scanner")}
+                    ${thSort("% Buy / Sell", "buyerPct", "scanner")}
                     ${thSort("Momentum", "momentumScore", "scanner")}
-                    ${thSort("RVOL", "rvol", "scanner", "sortKey", "sortDir", "right")}
                     ${thSort("Liquidity (Avg)", "turnoverCr", "scanner", "sortKey", "sortDir", "right")}
                     ${thSort("Trend (ADX / EMA)", "trendQuality", "scanner")}
                     ${thSort("Scanner Score", "scannerScore", "scanner")}
@@ -1353,8 +1492,10 @@
                       <td class="px-3 py-2.5 text-right font-semibold tabular-nums">${fmtInr(s.price)}</td>
                       <td class="px-3 py-2.5 text-right font-semibold tabular-nums ${pctColor(s.chg1d)}">${fmtPct(s.chg1d)}</td>
                       <td class="px-3 py-2.5 text-right tabular-nums ${pctColor(s.ret1m)}">${fmtPct(s.ret1m, 1)}</td>
+                      ${renderVolumeCell(s)}
+                      ${renderBuySellVolCell(s)}
+                      ${renderBuySellPctCell(s)}
                       <td class="px-3 py-2.5">${scoreBar(s.momentumScore)}</td>
-                      <td class="px-3 py-2.5 text-right tabular-nums font-semibold ${s.rvol >= 1.5 ? "text-[var(--success)]" : s.rvol >= 1.1 ? "text-[var(--foreground)]" : "text-[var(--muted-foreground)]"}">${fmtNum(s.rvol, 2)}x</td>
                       <td class="px-3 py-2.5 text-right tabular-nums">
                         <div class="font-medium">${fmtCr(s.turnoverCr)}</div>
                         <div class="text-[var(--muted-foreground)]">${esc(s.liquidityTier)}</div>
@@ -1373,7 +1514,7 @@
                       </td>
                       <td class="px-3 py-2.5 text-right">${actionButtons(s.symbol)}</td>
                     </tr>
-                  `).join("") : `<tr><td colspan="11" class="px-4 py-8 text-center text-[var(--muted-foreground)]">No stocks match your current scanner filters.</td></tr>`}
+                  `).join("") : `<tr><td colspan="13" class="px-4 py-8 text-center text-[var(--muted-foreground)]">No stocks match your current scanner filters.</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -1457,6 +1598,8 @@
               <span class="text-[var(--muted-foreground)] tabular-nums">Showing <strong>${sorted.length}</strong> stocks</span>
             </div>
 
+            ${renderAggregateFlowStrip(sorted)}
+
             <div class="overflow-x-auto max-h-[600px]">
               <table class="data-table w-full border-collapse text-xs">
                 <thead>
@@ -1464,6 +1607,9 @@
                     ${thSort("Stock", "symbol", "breakout")}
                     ${thSort("Breakout Status", "boStatus", "breakout")}
                     ${thSort("LTP vs R1", "distResPct", "breakout", "sortKey", "sortDir", "right")}
+                    ${thSort("Volume", "volume", "breakout", "sortKey", "sortDir", "right")}
+                    ${thSort("Buy / Sell Vol", "netDelta", "breakout")}
+                    ${thSort("% Buy / Sell", "buyerPct", "breakout")}
                     <th class="px-3 py-2.5 text-left font-semibold text-xs text-[var(--muted-foreground)] border-b border-[var(--border)]">Confirmation Matrix (Vol · PA · ST · RSI · EMA)</th>
                     ${thSort("BO Score", "boScore", "breakout")}
                     ${thSort("False-BO Risk", "fbRiskScore", "breakout")}
@@ -1490,6 +1636,9 @@
                         <div class="font-semibold ${pctColor(s.distResPct)}">${fmtPct(s.distResPct, 2)}</div>
                         <div class="text-[var(--muted-foreground)]">R1 ${fmtInr(s.resistance1)}</div>
                       </td>
+                      ${renderVolumeCell(s)}
+                      ${renderBuySellVolCell(s)}
+                      ${renderBuySellPctCell(s)}
                       <td class="px-3 py-2.5 whitespace-normal">
                         <div class="flex flex-wrap gap-1">
                           ${chip(volOk, `Vol ${s.rvol}x`)}
@@ -1509,7 +1658,7 @@
                       </td>
                       <td class="px-3 py-2.5 text-right">${actionButtons(s.symbol)}</td>
                     </tr>`;
-                  }).join("") : `<tr><td colspan="8" class="px-4 py-8 text-center text-[var(--muted-foreground)]">No stocks match your breakout criteria.</td></tr>`}
+                  }).join("") : `<tr><td colspan="11" class="px-4 py-8 text-center text-[var(--muted-foreground)]">No stocks match your breakout criteria.</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -1595,6 +1744,8 @@
               </div>
             </div>
 
+            ${renderAggregateFlowStrip(sorted)}
+
             <div class="overflow-x-auto max-h-[560px]">
               <table class="data-table w-full border-collapse text-xs">
                 <thead>
@@ -1602,6 +1753,9 @@
                     ${thSort("Rank", "momentumRank", "momentum", "sortKey", "sortDir", "center")}
                     ${thSort("Stock", "symbol", "momentum")}
                     ${thSort("LTP", "price", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("Volume", "volume", "momentum", "sortKey", "sortDir", "right")}
+                    ${thSort("Buy / Sell Vol", "netDelta", "momentum")}
+                    ${thSort("% Buy / Sell", "buyerPct", "momentum")}
                     ${thSort("1M %", "ret1m", "momentum", "sortKey", "sortDir", "right")}
                     ${thSort("3M %", "ret3m", "momentum", "sortKey", "sortDir", "right")}
                     ${thSort("6M %", "ret6m", "momentum", "sortKey", "sortDir", "right")}
@@ -1625,6 +1779,9 @@
                         <div class="font-semibold">${fmtInr(s.price)}</div>
                         <div class="${pctColor(s.chg1d)}">${fmtPct(s.chg1d)}</div>
                       </td>
+                      ${renderVolumeCell(s)}
+                      ${renderBuySellVolCell(s)}
+                      ${renderBuySellPctCell(s)}
                       <td class="px-3 py-2.5 text-right tabular-nums font-medium ${pctColor(s.ret1m)}">${fmtPct(s.ret1m, 1)}</td>
                       <td class="px-3 py-2.5 text-right tabular-nums font-medium ${pctColor(s.ret3m)}">${fmtPct(s.ret3m, 1)}</td>
                       <td class="px-3 py-2.5 text-right tabular-nums font-medium ${pctColor(s.ret6m)}">${fmtPct(s.ret6m, 1)}</td>
@@ -1886,12 +2043,17 @@
               </div>
             </div>
 
+            ${renderAggregateFlowStrip(sorted)}
+
             <div class="overflow-x-auto max-h-[460px]">
               <table class="data-table w-full border-collapse text-xs">
                 <thead>
                   <tr>
                     ${thSort("Stock", "symbol", "technical")}
                     ${thSort("LTP", "price", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("Volume", "volume", "technical", "sortKey", "sortDir", "right")}
+                    ${thSort("Buy / Sell Vol", "netDelta", "technical")}
+                    ${thSort("% Buy / Sell", "buyerPct", "technical")}
                     ${thSort("Signal", "techSignal", "technical")}
                     ${thSort("RSI (14)", "rsi", "technical", "sortKey", "sortDir", "right")}
                     ${thSort("Stoch RSI", "stochRsiK", "technical", "sortKey", "sortDir", "right")}
@@ -1915,6 +2077,9 @@
                         <div class="font-semibold">${fmtInr(s.price)}</div>
                         <div class="${pctColor(s.chg1d)}">${fmtPct(s.chg1d)}</div>
                       </td>
+                      ${renderVolumeCell(s)}
+                      ${renderBuySellVolCell(s)}
+                      ${renderBuySellPctCell(s)}
                       <td class="px-3 py-2">${signalBadge(s.techSignal)}</td>
                       <td class="px-3 py-2 text-right tabular-nums font-semibold ${s.rsi > 70 ? "text-[var(--warning)]" : s.rsi >= 55 ? "text-[var(--success)]" : s.rsi < 40 ? "text-[var(--error)]" : ""}">${fmtNum(s.rsi, 1)}</td>
                       <td class="px-3 py-2 text-right tabular-nums">

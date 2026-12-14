@@ -1177,6 +1177,17 @@ def analyze_stock(symbol, name, sector, chart_data, fund_data, nifty_metrics, se
         for i, b in enumerate(bars[-60:], start=max(0, n - 60))
     ]
 
+    # Cumulative Buy / Sell Volume & % Buy/Sell till fetch time (CLV + directional candle delta)
+    rng_today = highs[-1] - lows[-1]
+    clv_today = ((closes[-1] - lows[-1]) / rng_today) if rng_today > 1e-9 else 0.5
+    dir_today = 1.0 if closes[-1] >= opens[-1] else 0.0
+    buy_frac = max(0.08, min(0.92, 0.72 * clv_today + 0.28 * dir_today))
+    buy_vol = int(round(vol_today * buy_frac))
+    sell_vol = max(0, int(vol_today) - buy_vol)
+    net_delta = buy_vol - sell_vol
+    buyer_pct = safe_round((buy_vol / vol_today * 100.0) if vol_today > 0 else 50.0, 1)
+    seller_pct = safe_round(100.0 - buyer_pct, 1)
+
     return {
         "symbol": symbol.replace(".NS", ""),
         "yahooSymbol": symbol,
@@ -1192,6 +1203,11 @@ def analyze_stock(symbol, name, sector, chart_data, fund_data, nifty_metrics, se
         "low52w": safe_round(low_52w, 2),
         "dist52wHigh": safe_round(dist_52w_high, 2),
         "volume": int(vol_today),
+        "buyVol": buy_vol,
+        "sellVol": sell_vol,
+        "netDelta": net_delta,
+        "buyerPct": buyer_pct,
+        "sellerPct": seller_pct,
         "avgVol20": int(avg_vol_20),
         "rvol": safe_round(rvol, 2),
         "volExpansion": safe_round(vol_expansion, 2),
